@@ -9,7 +9,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>Tinglan</AssemblyName>
     <RootNamespace>Tinglan</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>听澜</Product>
     <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
     <DebugType>none</DebugType>
@@ -22,7 +22,7 @@
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <EmbeddedResource Include="ui/*" />
     <EmbeddedResource Include="bridge/*" />
-    <EmbeddedResource Condition="'$(PackEngine)'=='true'" Include="../llama/ggml*.dll;../llama/llama.dll;../llama/llama-server-impl.dll;../llama/llama-common.dll;../llama/llama-server.exe;../llama/libomp.dll;../llama/mtmd.dll" LogicalName="Tinglan.native.%(Filename)%(Extension)" />
+    <EmbeddedResource Condition="'$(PackEngine)'=='true'" Include="../engine.br;../engine-index.txt" LogicalName="Tinglan.native.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Check" />
   </ItemGroup>
 </Project>

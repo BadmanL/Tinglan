@@ -32,7 +32,7 @@ public record ReadyLyrics(Sheet Item,Dictionary<int,string> Patch,int Ready,bool
         if(manual!=null)return From(song,p,manual);
         if(!p.KeepCache)return null;
         if(p.Lookup&&p.TranslationOrder!="ai"){
-            var primary=ChineseLyrics.Cached(song,p.TranslationOrder=="qq",p);
+            var primary=ChineseLyrics.Last(song,p)??ChineseLyrics.Cached(song,p.TranslationOrder=="qq",p);
             if(primary!=null&&From(song,p,primary) is {} result)return result;
         }
         var k="cache/"+song.Key;
@@ -74,7 +74,7 @@ sealed partial class Shell
                 await Task.Delay(3200,ct);
                 var song=Song.Make(next.Raw!=""?next.Raw:next.Title,next.OriginalAuthor!=""?next.OriginalAuthor:next.Artist,next.Seconds,"","");
                 if(song.Title==""||song.Duration<15||File.Exists(Files.PathFor("manual/"+song.Key)))return;
-                var sheet=p.TranslationOrder=="ai"?null:ChineseLyrics.Cached(song,p.TranslationOrder=="qq",p);
+                var sheet=p.TranslationOrder=="ai"?null:ChineseLyrics.Last(song,p)??ChineseLyrics.Cached(song,p.TranslationOrder=="qq",p);
                 if(sheet==null||ChineseLyrics.Needs(sheet,p)){
                     var basis=Files.Get<Sheet>("cache/"+song.Key);
                     if(basis==null||DateTime.UtcNow-File.GetLastWriteTimeUtc(Files.PathFor("cache/"+song.Key))>TimeSpan.FromDays(45)){

@@ -12,6 +12,7 @@ public record Preferences
 {
     public string UiLanguage {get;init;}="system";
     public bool MiniPreview {get;init;}=true;
+    public string MiniPreviewLayout {get;init;}="follow";
     public string Source {get;init;}="auto";
     public string Theme {get;init;}="album";
     public string Accent {get;init;}="#ff8178";
@@ -40,6 +41,7 @@ public record Preferences
     public bool AlbumArt {get;init;}=true;
     public bool BrowserListen {get;init;}
     public bool Estimate {get;init;}=true;
+    public bool SpeechQuality {get;init;}
     public bool Listen {get;init;}=true;
     public string SpeechLanguage {get;init;}="auto";
     public string Engine {get;init;}="local";
@@ -57,10 +59,25 @@ public record Song(string Title,string Artist,string Raw,string Channel,double D
 {
     public string Key=>Files.Hash(Raw.Trim()+"|"+Channel.Trim());
     public bool Desktop=>Media.Desktop(Id);
+    public bool Spotify=>Media.Spotify(Id)||App.StartsWith("Spotify Web · ",StringComparison.Ordinal);
+    public bool Preview=>Spotify&&Duration is >0 and <=31&&Channel==""&&Raw.EndsWith("| Spotify",StringComparison.OrdinalIgnoreCase);
+    public static bool WebTitle(string text)=>Regex.IsMatch(text,@"(?i)\s+\|\s+spotify\s*$");
     public static Song Make(string raw,string artist,double length,string app,string id)
     {
         var title=Meta.Clean(raw);
         string name=Regex.Replace(artist,@"\s*(- Topic|VEVO| - 主題| - 主题)\s*$","", RegexOptions.IgnoreCase).Trim();
+        if(Media.Browser(id)!=""&&WebTitle(raw)){
+            app="Spotify Web · "+Media.Browser(id);
+            title=Regex.Replace(title,@"(?i)\s+\|\s+spotify\s*$","").Trim();
+            var credits=Regex.Match(title,@"^(.+)\s+[-–—]\s+(.+)$");
+            if(credits.Success&&(name==""||Meta.Norm(name)==Meta.Norm(credits.Groups[2].Value))){
+                title=credits.Groups[1].Value.Trim();name=credits.Groups[2].Value.Trim();
+            }
+        }
+        if(Media.Spotify(id)||app.StartsWith("Spotify Web · ",StringComparison.Ordinal)){
+            title=Regex.Replace(title,@"(?i)\s+[-–—]\s+(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?$","").Trim();
+            return new Song(title.Length==0?raw:title,name,raw,artist,length,app,id);
+        }
         var pair=Regex.Match(title,@"^(.{1,68}?)\s+[-–—]\s+(.+)$");
         var book=Regex.Match(title,@"^(.*?)《(.+?)》");
         if(book.Success) { name=book.Groups[1].Value.Trim() is {Length:>0} singer?singer:name; title=book.Groups[2].Value; }
@@ -77,12 +94,12 @@ public static class Meta
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
     static extern int LCMapStringEx(string name,uint flags,string src,int count,StringBuilder dst,int cap,IntPtr ver, IntPtr reserved, IntPtr handle);
     public static string Han(string s,bool traditional=false){
-        if(s.Length==0)return s;
+        if(s.Length==0||!s.Any(c=>c>=0x3400))return s;
         var dst=new StringBuilder(s.Length*2+10);
         return LCMapStringEx("zh-CN",traditional?0x4000000u:0x2000000u,s,-1,dst,dst.Capacity,0,0,0)>0?dst.ToString():s;
     }
     public static string Clean(string input){
-        var s=Regex.Replace(input,@"[\[\(【（][^\]\)】）]{0,80}(?:official|lyrics?|video|audio|字幕|歌[词詞]|翻[译譯]|mv\b|高清|4k|visuali[sz]er|feat\.?|ft\.|合作音[乐樂]人|中字|[動动][態态]|hq\b|remastered|版本)[^\]\)】）]{0,80}[\]\)】）]", " ",RegexOptions.IgnoreCase);
+        var s=Regex.Replace(input,@"[\[\(【（][^\]\)】）]{0,80}(?:official|lyrics?|video|audio|字幕|歌[词詞]|翻[译譯]|mv\b|高清|4k|visuali[sz]er|feat\.?|ft\.|合作音[乐樂]人|中字|[動动][態态]|hq\b|remastered)[^\]\)】）]{0,80}[\]\)】）]", " ",RegexOptions.IgnoreCase);
         s=Regex.Replace(s,@"\s*(?:\||｜)\s*(?:official|live|lyrics?|[動动][態态]|MV|官方|[中英日韓韩]文).*|\s+(?:official (?:music )?(?:video|audio)|lyrics?|MV|HD|4K)\s*$","",RegexOptions.IgnoreCase);
         return Regex.Replace(s,@"\s{2,}"," ").Trim(' ','「','」','『','』','“','”','"');
     }

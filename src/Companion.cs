@@ -63,7 +63,7 @@ public sealed class Companion : IDisposable
         JsonElement resp;
         for(int tries=0;;tries++){
             try{
-                resp=await Request("auth/requestcode",new{appId=AppId,appName="Tinglan",appVersion="1.3.0"},ct,false);
+                resp=await Request("auth/requestcode",new{appId=AppId,appName="Tinglan",appVersion="1.4.0"},ct,false);
                 break;
             }catch(PairingDisabled)when(waiting!=null&&tries<9){
                 if(tries==0)waiting();

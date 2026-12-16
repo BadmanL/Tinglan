@@ -8,6 +8,9 @@ sealed partial class Shell
     CancellationTokenSource songCancel=new(),translationCancel=new(),queryCancel=new();
     List<Choice> choices=[];
     bool reading;
+    // Live captions are transient. Only the UI thread updates this per-song memo.
+    string liveCacheKey="";
+    readonly Dictionary<string,string> liveTranslations=new();
     volatile bool live,lookingUp;
     int missing,frameNo;
     Frame? priorSong;
@@ -83,6 +86,7 @@ sealed partial class Shell
     }
     void CancelSong(){
         Renew(ref songCancel);Renew(ref translationCancel);Renew(ref queryCancel);
+        liveTranslations.Clear();liveCacheKey="";
         choices=[];lyrics=null;live=false;lookingUp=false;customStatus=null;
     }
     void Reload(bool force=false,bool speech=false){
@@ -93,14 +97,21 @@ sealed partial class Shell
         _=Resolve(song,prefs,token,force,speech);
     }
     async Task Resolve(Song song,Preferences options,CancellationToken cancel,bool force,bool speech){
+        // A web preview has a clip clock, not the length of the recording.
+        // Match the recording by title and artist. The listener can anchor a line.
+        if(song.Preview)song=song with{Duration=0};
         try{
             if(!speech){
                 string key="cache/"+song.Key;string pin="manual/"+song.Key;
-                if(force){Files.Drop(key);Files.Drop(pin);Files.Drop(ChineseLyrics.Key(song,true));Files.Drop(ChineseLyrics.Key(song,false));}
+                if(force){Files.Drop(key);Files.Drop(pin);Files.Drop(ChineseLyrics.Key(song,true));Files.Drop(ChineseLyrics.Key(song,false));Files.Drop(ChineseLyrics.LastKey(song,options));}
                 var found=Files.Get<Sheet>(pin);
                 var pinned=found!=null;
                 if(!force&&!pinned&&options.PrepareNext&&prepared is {} view&&Reusable(view.Settings,options)&&view.Track.Matches(song)){
                     prepared=null;Display(view.Render,false);return;
+                }
+                if(!force&&!pinned&&ChineseLyrics.Last(song,options) is Sheet previous){
+                    if(ReadyLyrics.From(song,options,previous) is {} viewNow)Display(viewNow,false);else ShowSheet(previous);
+                    return;
                 }
                 bool preferQQ=options.TranslationOrder=="qq";
                 if(!pinned&&options.Lookup&&options.TranslationOrder!="ai"&&
@@ -163,14 +174,14 @@ sealed partial class Shell
                 background.Cancel();
                 if(found!=null){ShowSheet(found);return;}
             }
-            if(speech||(options.Listen&&song.Desktop&&Media.Browser(song.Id)=="")||(options.BrowserListen&&Media.Browser(song.Id)!="")){
+            if(speech||(options.Listen&&(song.Desktop||Media.Spotify(song.Id))&&Media.Browser(song.Id)=="")||(options.BrowserListen&&Media.Browser(song.Id)!="")){
                 int pid=Listener.Pid(song.Id);
                 if(pid>0){
                     live=true;LiveInfo("正在启动本机听写");
                     var cfg=options;
                     await Task.Run(()=>Listener.Run(pid,cfg.SpeechLanguage,()=>current,
                         lines=>OnUi(()=>{if(!cancel.IsCancellationRequested)Heard(lines);}),
-                        msg=>OnUi(()=>{if(!cancel.IsCancellationRequested)LiveInfo(msg);}),cancel),cancel);
+                        msg=>OnUi(()=>{if(!cancel.IsCancellationRequested)LiveInfo(msg);}),cancel,cfg.SpeechQuality),cancel);
                     return;
                 }
             }
@@ -201,9 +212,17 @@ sealed partial class Shell
         var song=current.Song;var sheet=lyrics;var p=prefs;
         // A live transcript must stay local, even with an external translator configured.
         if(live&&p.Engine!="off")p=p with{Engine="local",KeepCache=false};
+        var patchLive=new Dictionary<int,string>();
+        Dictionary<string,string>? transient=null;
+        if(live){
+            var key=Translator.CacheId(song,p);
+            if(liveCacheKey!=key){liveTranslations.Clear();liveCacheKey=key;}
+            for(int i=0;i<sheet.Lines.Count;i++)if(liveTranslations.TryGetValue(sheet.Lines[i].Text,out string? value))patchLive[i]=value;
+            transient=new(liveTranslations);
+        }
         int ready=sheet.Lines.Count(l=>l.Zh.Length>0);
         bool needAi=p.Engine!="off"&&sheet.Lines.Any(l=>l.Zh==""&&!Translator.Skip(l.Text,p));
-        Post("clearTranslation",new{credit=sheet.Credit,ready,needAi,engine=p.Engine});
+        Post("clearTranslation",new{credit=sheet.Credit,ready,needAi,engine=p.Engine,patch=patchLive});
         if(p.Engine=="off"){
             var patch=sheet.Lines.Select((l,i)=>(l,i)).Where(x=>x.l.Zh!="").ToDictionary(x=>x.i,x=>Meta.Han(x.l.Zh,p.Script=="繁體中文"));
             Post("patch",new{patch,done=0,total=0,engine=p.Engine});return;
@@ -211,8 +230,13 @@ sealed partial class Shell
         _=Task.Run(async()=>{
             try{
                 await ai.Run(song,sheet,p,()=>current?.Position??0,(patch,done,total)=>OnUi(()=>{
-                    if(!token.IsCancellationRequested)Post("patch",new{patch,done,total,engine=p.Engine});
-                }),token);
+                    if(token.IsCancellationRequested)return;
+                    if(transient!=null)foreach(var (i,value) in patch){
+                        if(liveTranslations.Count>=650)liveTranslations.Remove(liveTranslations.Keys.First());
+                        liveTranslations[sheet.Lines[i].Text]=value;
+                    }
+                    Post("patch",new{patch,done,total,engine=p.Engine});
+                }),token,transient);
             }catch(Exception e)when(!token.IsCancellationRequested){
                 Files.Log(e);
                 OnUi(()=>{if(!token.IsCancellationRequested)Post("aiError",e is HttpRequestException&&e.Message.StartsWith("翻译接口")?e.Message:"翻译未完成，点击重试");});
@@ -246,6 +270,7 @@ sealed partial class Shell
                 if(Qa&&Environment.GetEnvironmentVariable("TL_QA_VIDEO")!=null)OpenWeb();
                 break;
             case "insideWeb":OpenWeb();break;
+            case "installSpeech":await DownloadPro(true);break;
             case "installModel":await DownloadPro();break;
             case "cancelModel":installer?.Cancel();break;
             case "audit":if(Qa)Audit(d);break;
@@ -273,7 +298,7 @@ sealed partial class Shell
                 }catch(Exception e){Files.Log(e);Post("tested",new{ok=false,text=e.Message.StartsWith("翻译接口")?e.Message:"连接失败，请核对引擎、模型和地址"});}
                 break;
             case "retry":Translate();break;
-            case "retranslate":if(current!=null){Renew(ref translationCancel);Translator.Forget(current.Song,prefs);Translate();}break;
+            case "retranslate":if(current!=null){Renew(ref translationCancel);liveTranslations.Clear();Translator.Forget(current.Song,prefs);Translate();}break;
             case "clear":ResetPreview();Files.ClearCache();Toast("已清除自动匹配和译文缓存，保留手动歌词");break;
             case "play":case "next":case "prev":case "seek":
                 double seconds=d.TryGetProperty("time",out var t)?t.GetDouble():0;

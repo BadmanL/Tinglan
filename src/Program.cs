@@ -172,7 +172,7 @@ sealed partial class Shell:Form
         TopMost=prefs.Pin||mini;
         Opacity=mini?Math.Clamp(prefs.MiniOpacity/100d,.45,1):1;
         Post("config",new{prefs,mini,expanded,hasKey=Files.Secret(prefs.Endpoint)!="",installed=Translator.Installed,qa=Qa,
-            language=English?"en":"zh",pro=Translator.ProInstalled,installing=installer!=null,modelPercent});
+            language=English?"en":"zh",pro=Translator.ProInstalled,speechPro=ModelPack.HasSpeech,speechDownload,installing=installer!=null,modelPercent});
     }
     void Expand(){
         if(mini)return;
@@ -203,7 +203,7 @@ sealed partial class Shell:Form
         if(old.History!=prefs.History||old.QueueArt!=prefs.QueueArt||old.QueuePreview!=prefs.QueuePreview)UpdateQueue();
         if(current!=null&&(old.Lookup!=prefs.Lookup||old.Second!=prefs.Second||old.AlbumArt!=prefs.AlbumArt))RefreshArtwork(current.Song);
         if(old.Source!=prefs.Source){temporaryWeb=false;Reset();media.Refresh();}
-        else if(old.Lookup!=prefs.Lookup||old.Second!=prefs.Second||old.Estimate!=prefs.Estimate||old.Listen!=prefs.Listen||old.BrowserListen!=prefs.BrowserListen||old.SpeechLanguage!=prefs.SpeechLanguage||old.TranslationOrder!=prefs.TranslationOrder||old.SmartSkip!=prefs.SmartSkip)Reload();
+        else if(old.Lookup!=prefs.Lookup||old.Second!=prefs.Second||old.Estimate!=prefs.Estimate||old.Listen!=prefs.Listen||old.BrowserListen!=prefs.BrowserListen||old.SpeechQuality!=prefs.SpeechQuality||old.SpeechLanguage!=prefs.SpeechLanguage||old.TranslationOrder!=prefs.TranslationOrder||old.SmartSkip!=prefs.SmartSkip)Reload();
         else if(old.Engine!=prefs.Engine||old.Quality!=prefs.Quality||old.Model!=prefs.Model||old.Endpoint!=prefs.Endpoint||old.Style!=prefs.Style||
             old.Script!=prefs.Script||old.SmartSkip!=prefs.SmartSkip||old.Cpu!=prefs.Cpu||old.KeepCache!=prefs.KeepCache)Translate();
     }
@@ -231,6 +231,8 @@ sealed partial class Shell:Form
             case "expand":Expand();break;
             case "minimize":WindowState=FormWindowState.Minimized;break;
             case "close":Close();break;
+            case "spotify":
+                Process.Start(new ProcessStartInfo("https://open.spotify.com/"){UseShellExecute=true});break;
             case "open":
                 var exe=Process.GetProcessesByName("youtube-music-desktop-app").FirstOrDefault()?.MainModule?.FileName;
                 var updater=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"youtube_music_desktop_app","Update.exe");

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.IO.Compression;
 
 namespace Tinglan;
 
@@ -8,17 +9,30 @@ internal static class EngineFiles
 {
     const string Prefix="Tinglan.native.";
     static readonly System.Reflection.Assembly Assembly=typeof(EngineFiles).Assembly;
-    static readonly string[] Names=Assembly.GetManifestResourceNames()
-        .Where(x=>x.StartsWith(Prefix,StringComparison.Ordinal)).Select(x=>x[Prefix.Length..]).ToArray();
-    public static bool Included=>Names.Contains("llama-server.exe");
+    record Entry(string Name,long Size,string Hash);
+    static readonly Entry[] Index=ReadIndex();
+    static Entry[] ReadIndex(){
+        using var resource=Assembly.GetManifestResourceStream(Prefix+"engine-index.txt");
+        if(resource==null)return [];
+        using var text=new StreamReader(resource);
+        var entries=new List<Entry>();
+        while(text.ReadLine() is {} line){
+            var parts=line.Split(' ');
+            string name=parts[0];
+            if(parts.Length!=3||Path.GetFileName(name)!=name||!(name.EndsWith(".dll")||name=="llama-server.exe")||
+               !long.TryParse(parts[1],out var size)||size<=0||parts[2].Length!=64)throw new InvalidDataException();
+            entries.Add(new(name,size,parts[2]));
+        }
+        return entries.ToArray();
+    }
+    public static bool Included=>Index.Any(e=>e.Name=="llama-server.exe");
     static bool Valid(string dir){
         if(!Directory.Exists(dir))return false;
         try{
-            if(Directory.GetFileSystemEntries(dir).Length!=Names.Length)return false;
-            foreach(string name in Names){
-                using var input=Assembly.GetManifestResourceStream(Prefix+name)!;
-                using var disk=File.OpenRead(Path.Combine(dir,name));
-                if(input.Length!=disk.Length||!SHA256.HashData(input).SequenceEqual(SHA256.HashData(disk)))return false;
+            if(Directory.GetFileSystemEntries(dir).Length!=Index.Length)return false;
+            foreach(var entry in Index){
+                using var disk=File.OpenRead(Path.Combine(dir,entry.Name));
+                if(entry.Size!=disk.Length||entry.Hash!=Convert.ToHexString(SHA256.HashData(disk)))return false;
             }
             return true;
         }catch(IOException){return false;}
@@ -30,13 +44,19 @@ internal static class EngineFiles
         var temp=dir+"-"+Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(temp);
         try{
-            foreach(var name in Names){
-                ct.ThrowIfCancellationRequested();
-                if(Path.GetFileName(name)!=name||!(name.EndsWith(".dll")||name=="llama-server.exe"))throw new InvalidDataException();
-                using var source=Assembly.GetManifestResourceStream(Prefix+name)!;
-                using var output=File.Open(Path.Combine(temp,name),FileMode.CreateNew,FileAccess.Write);
-                source.CopyTo(output);
+            using var source=new BrotliStream(Assembly.GetManifestResourceStream(Prefix+"engine.br")!,CompressionMode.Decompress);
+            byte[] buffer=new byte[81920];
+            foreach(var entry in Index){
+                using var output=File.Open(Path.Combine(temp,entry.Name),FileMode.CreateNew,FileAccess.Write);
+                for(long left=entry.Size;left>0;){
+                    ct.ThrowIfCancellationRequested();
+                    int count=(int)Math.Min(left,buffer.Length);
+                    source.ReadExactly(buffer,0,count);
+                    output.Write(buffer,0,count);
+                    left-=count;
+                }
             }
+            if(source.ReadByte()!=-1)throw new InvalidDataException();
             if(Directory.Exists(dir)&&!Valid(dir))
                 Directory.Move(dir,dir+"-old-"+Guid.NewGuid().ToString("N"));
             try{Directory.Move(temp,dir);}catch(IOException)when(Valid(dir)){}
@@ -44,7 +64,7 @@ internal static class EngineFiles
             return dir;
         }finally{
             if(Directory.Exists(temp)){
-                foreach(string file in Names)File.Delete(Path.Combine(temp,file));
+                foreach(var entry in Index)File.Delete(Path.Combine(temp,entry.Name));
                 Directory.Delete(temp);
             }
         }

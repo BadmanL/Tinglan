@@ -21,16 +21,19 @@ public sealed class Media
     double extrapolateFrom;
     bool previousPlay;
     public Action<List<SourceInfo>>? Sources;
-    public static bool Desktop(string id)=>Regex.IsMatch(id,@"youtube[.\-_ ]*music|ytmdesktop|ytmdesktop|th-ch|ytmdesktop|pear[.\-_ ]*desktop|cinhbniobmkkgpkpppgcagfaffamkibp",RegexOptions.IgnoreCase);
+    public static bool Desktop(string id)=>Regex.IsMatch(id,@"youtube[.\-_ ]*music|ytmdesktop|th-ch|pear[.\-_ ]*desktop|cinhbniobmkkgpkpppgcagfaffamkibp",RegexOptions.IgnoreCase);
+    public static bool Spotify(string id)=>Regex.IsMatch(id,
+        @"^(?:(?:.*[\\/])?spotify(?:\.exe)?|spotifyab\.spotifymusic_[a-z0-9]+!spotify|spotify\.spotify(?:\.music)?|com\.spotify\.music)$",RegexOptions.IgnoreCase);
     public static string Browser(string id){
         if(id==MusicWeb.SourceId)return "内置网页";
         foreach(var (pattern,name) in new[]{("chrome","Chrome"),("msedge|microsoftedge","Edge"),("firefox|mozilla","Firefox"),("brave","Brave"),("opera","Opera"),("vivaldi","Vivaldi"),("arc\\.exe","Arc")})
             if(Regex.IsMatch(id,pattern,RegexOptions.IgnoreCase))return name;
         return "";
     }
-    public static string Label(string app)=>Desktop(app)?"YouTube Music Desktop":Browser(app)!=""?Browser(app):Path.GetFileNameWithoutExtension(app);
-    static bool Matches(string src,string id)=>src switch{
-        "auto"=>Desktop(id)||Browser(id)!="","desktop"=>Desktop(id),"browser"=>Browser(id)!="",_=>src==id};
+    public static string Label(string app)=>Spotify(app)?"Spotify":Desktop(app)?"YouTube Music Desktop":Browser(app)!=""?Browser(app):Path.GetFileNameWithoutExtension(app);
+    internal static bool Matches(string src,string id)=>src switch{
+        "auto"=>Desktop(id)||Spotify(id)||Browser(id)!="","desktop"=>Desktop(id),"spotify"=>Spotify(id),
+        "spotify-web"=>Browser(id)!=""&&id!=MusicWeb.SourceId,"browser"=>Browser(id)!="",_=>src==id};
     public static double Project(double pos,double length,DateTimeOffset stamp,bool play,double rate,DateTimeOffset now){
         var age=(now-stamp).TotalSeconds;
         if(play&&age>=0&&age<86400)pos+=age*rate;
@@ -49,7 +52,7 @@ public sealed class Media
                 bool playing=item.GetPlaybackInfo()?.PlaybackStatus==Status.Playing;
                 list.Add(new(id,Label(id),playing));
                 if(!Matches(preference,id))continue;
-                int rank=(playing?50:0)+(Desktop(id)?10:0)+(id==current?3:0)+(id==lastSource&&!playing?16:0);
+                int rank=(playing?50:0)+(Desktop(id)||Spotify(id)?10:0)+(id==current?3:0)+(id==lastSource&&!playing?16:0);
                 if(rank>score){best=item;score=rank;}
             }catch{}
         }
@@ -66,7 +69,11 @@ public sealed class Media
         var app=best.SourceAppUserModelId;
         double length=t.EndTime.TotalSeconds;
         if(length<=0||length>86400)length=0;
-        var song=Song.Make(p.Title.Trim(),p.Artist?.Trim()??"",length,Label(app),app);
+        // Web media sessions identify the browser, not the origin of the tab.
+        // Keep the real process id for browser transcription consent.
+        string label=preference=="spotify-web"?"Spotify Web · "+Label(app):Label(app);
+        var artist=string.IsNullOrWhiteSpace(p.Artist)?p.AlbumArtist:p.Artist;
+        var song=Song.Make(p.Title.Trim(),artist?.Trim()??"",length,label,app);
         var changed=lastSong!=song.Key+app;
         string? art=null;
         if(changed||Environment.TickCount64-lastArtwork>20000){

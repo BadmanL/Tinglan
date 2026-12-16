@@ -49,7 +49,7 @@ public static class Lrc
     }
 }
 public record Choice(string Name,string Artist,string Album,double Duration,string From,bool Timed,bool Instrumental,
-                     [property:JsonIgnore] string? Content=null,[property:JsonIgnore] long NetId=0);
+                     [property:JsonIgnore] string? Content=null,[property:JsonIgnore] long NetId=0,[property:JsonIgnore] string[]? Aliases=null);
 public class Lyrics
 {
     static readonly HttpClient Http=new(new HttpClientHandler{AutomaticDecompression=DecompressionMethods.All}){
@@ -65,7 +65,7 @@ public class Lyrics
                 if(wait.TotalSeconds>0)await Task.Delay(wait,cancel);
             }
             using var req=new HttpRequestMessage(HttpMethod.Get,(backup?"https://music.163.com/api/":"https://lrclib.net/api/")+path);
-            req.Headers.UserAgent.ParseAdd("Tinglan/1.3 (Windows; personal lyrics viewer)");
+            req.Headers.UserAgent.ParseAdd("Tinglan/1.4 (Windows; personal lyrics viewer)");
             if(backup)req.Headers.Referrer=new Uri("https://music.163.com/");
             using var res=await Http.SendAsync(req,cancel);
             if(!backup)nextRequest=DateTime.UtcNow.Add(res.StatusCode==HttpStatusCode.TooManyRequests?
@@ -76,6 +76,9 @@ public class Lyrics
     }
     static string Str(JsonElement obj,string key)=>obj.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
     static double Num(JsonElement obj,string key)=>obj.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.Number?v.GetDouble():0;
+    internal static string[] Aliases(JsonElement obj)=>new[]{"alias","transNames","tns"}.SelectMany(k=>
+        obj.TryGetProperty(k,out var v)&&v.ValueKind==JsonValueKind.Array?
+        v.EnumerateArray().Where(a=>a.ValueKind==JsonValueKind.String).Select(a=>a.GetString()!):Enumerable.Empty<string>()).Take(16).ToArray();
     public static async Task<List<Choice>> Search(string q,bool backup,CancellationToken cancel){
         if(q.Trim().Length<1)return [];
         var query=Uri.EscapeDataString(q.Trim());
@@ -95,7 +98,7 @@ public class Lyrics
             foreach(var r in songs.EnumerateArray()){
                 var artists=string.Join(", ",r.GetProperty("artists").EnumerateArray().Select(a=>Str(a,"name")));
                 list.Add(new(Str(r,"name"),artists,Str(r.GetProperty("album"),"name"),Num(r,"duration")/1000,
-                        "网易云音乐",false,false,null,(long)Num(r,"id")));
+                        "网易云音乐",false,false,null,(long)Num(r,"id"),Aliases(r)));
             }
         }
         return list;
@@ -116,7 +119,8 @@ public class Lyrics
         if(prefs.KeepCache&&Files.Get<string>(key) is string saved)return saved;
         var artist=Regex.Replace(Meta.Han(song.Artist),@"^([\u3400-\u9fff]{2,})\s+[a-zA-Z].*","$1");
         var found=await Search(Meta.Han(song.Title)+" "+artist,true,ct);
-        var match=found.OrderByDescending(c=>Score(c,song)).FirstOrDefault(c=>Score(c,song)>=90&&Meta.Same(c.Artist,song.Artist));
+        var target=song.Preview?song with{Duration=0}:song;
+        var match=found.OrderByDescending(c=>Score(c,target)).FirstOrDefault(c=>ChineseLyrics.Accept(c,target)&&!ChineseLyrics.Ambiguous(c,found,target));
         if(match==null)return null;
         using var album=await Get($"song/detail/?id={match.NetId}&ids=%5B{match.NetId}%5D",true,ct);
         var url=Str(album.RootElement.GetProperty("songs")[0].GetProperty("album"),"picUrl").Replace("http://","https://");
@@ -127,22 +131,9 @@ public class Lyrics
         if(prefs.KeepCache&&!ct.IsCancellationRequested)Files.Set(key,img);
         return img;
     }
-    public static double Score(Choice c,Song s){
-        var title=Meta.Norm(Meta.Clean(c.Name)); var wanted=Meta.Norm(s.Title);
-        if(wanted==""||title=="")return -1;
-        bool artist=Meta.Same(c.Artist,s.Artist)||Meta.Same(c.Artist,s.Channel);
-        double diff=s.Duration>0&&c.Duration>0?Math.Abs(s.Duration-c.Duration):double.PositiveInfinity;
-        bool exact=title==wanted;
-        if(!exact&&(!artist||!title.Contains(wanted)||diff>6))return -1;
-        if(!artist&&(!exact||diff>2.6||wanted.Length<3))return -1;
-        if(double.IsFinite(diff)&&diff>Math.Max(20,s.Duration*.12))return -1;
-        return (exact?60:34)+(artist?32:0)+(c.Timed?14:0)+(diff<=2?25:diff<=6?12:0)-Math.Min(diff,18);
-    }
+    public static double Score(Choice c,Song s)=>Identity.Score(c,s);
     public static async Task<Sheet?> Find(Song s,Preferences p,CancellationToken token){
-        var title=Meta.Han(s.Title); var artist=Meta.Han(s.Artist);
-        var shortName=Regex.Match(artist,@"^[\u3400-\u9fff]{2,}(?=\s+[a-zA-Z])").Value;
-        if(shortName!="")artist=shortName;
-        else artist=Regex.Split(artist,@"(?i), |、| & | feat\.? | ft\.? |、| x ")[0];
+        var title=Meta.Han(s.Title);var artist=Identity.SearchArtist(s.Artist);
         var full=(title+" "+artist).Trim();
         var terms=new List<string>{full,title};
         if(title!=s.Title)terms.Add(s.Title);
@@ -153,7 +144,7 @@ public class Lyrics
                 token.ThrowIfCancellationRequested();
                 try{
                     var found=await Search(q,backup,token);successes++;
-                    var best=found.Select(x=>(x,score:Score(x,s))).Where(t=>t.score>=0).OrderByDescending(t=>t.score).Take(backup?2:1);
+                    var best=found.Where(c=>!backup||!ChineseLyrics.Ambiguous(c,found,s)).Select(x=>(x,score:Score(x,s))).Where(t=>t.score>=0).OrderByDescending(t=>t.score).Take(backup?2:1);
                     foreach(var (candidate,_) in best){
                         var sheet=await Load(candidate,s.Duration,p.Estimate,token);
                         if(sheet.Lines.Count>0&&!sheet.Estimated)return sheet;

@@ -12,19 +12,15 @@ public static class ChineseLyrics
     const string Net="网易云音乐", QQ="QQ 音乐";
     static readonly HttpClient Client=new(new HttpClientHandler{AutomaticDecompression=DecompressionMethods.All,UseCookies=false}){
         Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=4_000_000};
-    static readonly Regex Metadata=new(@"^(作[词詞曲]|[编編]曲|製作人|制作人|演唱|混音|作曲者|作词者|[译譯]者|歌曲|歌手|词|曲|歌词翻译|作詞家|lyrics? by|compos(?:er|ed by)|written by|arrang(?:er|ed by)|翻译|翻譯|[罗羅]马音|[专專][辑輯])\s*[:：]",RegexOptions.IgnoreCase);
+    static readonly Regex Metadata=new(@"^(作[词詞曲]|[编編]曲|製作人|制作人|演唱|混音|作曲者|作词者|[译譯]者|歌曲|歌手|词|曲|歌词翻译|作詞家|作词人|作曲人|出品|制作|[乐樂]器录音[师棚]|人声(?:录音[师棚])?|制谱|混音师|母带(?:工程师)?|录音[师棚]|录制|监制|录音|和声|吉他|弦乐|鼓|钢琴|制作统筹|produced by|lyrics? by|compos(?:er|ed by)|written by|arrang(?:er|ed by)|翻译|翻譯|[罗羅]马音|[专專][辑輯])(?:\s+[a-zA-Z/ &.\-]{2,62})?\s*[:：]",RegexOptions.IgnoreCase);
     static string Norm(string text)=>Meta.Norm(text);
     static bool IsZh(string s)=>Regex.IsMatch(s,@"[\u3400-\u9FFF]")&&!Regex.IsMatch(s,@"[ぁ-ヿ가-힣]");
     static bool Valid(Line l)=>l.Time>=0&&IsZh(l.Text)&&!Metadata.IsMatch(l.Text)&&
         !Regex.IsMatch(l.Text,@"(纯音乐|纯音樂|暂[无無]翻译|[暂暫]無翻譯|翻译贡献者|[暂暫][无無]歌[词詞]|[请請]欣[赏賞])");
-    static string NormalizeArtist(string value){
-        string s=Regex.Split(Meta.Han(value),@"(?i), |、| & | feat\.? | ft\.? | x |（合作音乐人| \(")[0];
-        return Regex.Replace(s,@"^([\u3400-\u9fff]{2,})\s+[a-zA-Z].*","$1").Trim();
-    }
     public static bool Needs(Sheet? sheet,Preferences prefs){
         if(!prefs.Lookup||prefs.TranslationOrder=="ai"||sheet?.Instrumental==true)return false;
         if(sheet==null)return true;
-        return sheet.Lines.Any(l=>l.Zh.Length==0&&!Metadata.IsMatch(l.Text)&&!Translator.Skip(l.Text,prefs));
+        return sheet.Lines.Any(l=>l.Zh.Length==0&&!Metadata.IsMatch(l.Text)&&!Translator.Skip(l.Text,prefs)&&Translator.Vocal(l.Text)==null);
     }
     public static Sheet Join(string original,string translated,Choice option,double duration){
         var input=Lrc.Parse(original,duration,option.From);
@@ -49,14 +45,36 @@ public static class ChineseLyrics
             if(zh!="")used++;
             rows.Add(l with{Zh=zh,Provider=zh==""?"":option.From});
         }
+        // Repeated choruses sometimes have a translation only on the first pass.
+        var refrain=rows.Where(r=>r.Zh!=""&&Norm(r.Text).Length>=5).GroupBy(r=>Norm(r.Text))
+            .Where(g=>g.All(r=>r.Zh==g.First().Zh)).ToDictionary(g=>g.Key,g=>g.First().Zh);
+        for(int i=0;i<rows.Count;i++){
+            var row=rows[i];
+            if(row.Zh==""&&refrain.TryGetValue(Norm(row.Text),out var zh))rows[i]=row with{Zh=zh,Provider=option.From};
+        }
         return input with{Lines=rows,Credit=used>0?option.From:"",Info=option.Name+" · "+option.Artist};
+    }
+    // Compare almost identical lines only near the same timestamp. A small
+    // spelling change is acceptable. A dropped negation or short line is not.
+    static bool CloseLine(string a,string b){
+        if(a.Length<18||b.Length<18||Math.Abs(a.Length-b.Length)>2)return false;
+        int left=0,right=0,n=Math.Min(a.Length,b.Length);
+        while(left<n&&a[left]==b[left])left++;
+        while(right<n-left&&a[^(right+1)]==b[^(right+1)])right++;
+        return Math.Max(a.Length,b.Length)-left-right<=2&&left>=3&&right>=3;
     }
     public static Sheet Transfer(Sheet original,Sheet provider){
         var byText=provider.Lines.Where(l=>l.Zh.Length>0&&IsZh(l.Zh)).GroupBy(l=>Norm(l.Text)).Where(g=>g.Key.Length>0).ToDictionary(g=>g.Key,g=>g.ToList());
         if(byText.Count==0)return original;
         int found=0;
         var result=original.Lines.Select(row=>{
-            if(row.Zh.Length!=0||!byText.TryGetValue(Norm(row.Text),out var candidates))return row;
+            if(row.Zh.Length!=0)return row;
+            var key=Norm(row.Text);
+            if(!byText.TryGetValue(key,out var candidates)){
+                if(row.Time<0||original.Estimated||provider.Estimated)return row;
+                candidates=provider.Lines.Where(l=>l.Zh!=""&&Math.Abs(l.Time-row.Time)<1.2&&CloseLine(key,Norm(l.Text))).ToList();
+                if(candidates.Count!=1)return row;
+            }
             var match=candidates.MinBy(t=>Math.Abs(t.Time-row.Time))!;
             found++;return row with{Zh=match.Zh,Provider=match.Provider!=""?match.Provider:provider.Credit};
         }).ToList();
@@ -72,7 +90,7 @@ public static class ChineseLyrics
     static async Task<JsonDocument> QGet(string url,CancellationToken ct){
         using var request=new HttpRequestMessage(HttpMethod.Get,url);
         request.Headers.Referrer=new Uri("https://y.qq.com/");
-        request.Headers.UserAgent.ParseAdd("Tinglan/1.3 (Windows; personal lyrics viewer)");
+        request.Headers.UserAgent.ParseAdd("Tinglan/1.4 (Windows; personal lyrics viewer)");
         using var res=await Client.SendAsync(request,ct);
         res.EnsureSuccessStatusCode();
         return JsonDocument.Parse(await res.Content.ReadAsByteArrayAsync(ct));
@@ -99,7 +117,7 @@ public static class ChineseLyrics
         foreach(var item in doc.RootElement.GetProperty("data").GetProperty("song").GetProperty("list").EnumerateArray()){
             var artists=string.Join(", ",item.GetProperty("singer").EnumerateArray().Select(s=>Str(s,"name")));
             var c=new Choice(WebUtility.HtmlDecode(Str(item,"songname")),artists,Str(item,"albumname"),item.GetProperty("interval").GetDouble(),
-                  QQ,true,false,null,item.GetProperty("songid").GetInt64());
+                  QQ,true,false,null,item.GetProperty("songid").GetInt64(),[WebUtility.HtmlDecode(Str(item,"lyric"))]);
             all.Add((c,Str(item,"songmid")));
         }
         return all;
@@ -128,36 +146,55 @@ public static class ChineseLyrics
         return Join(Decode(data,"lyric"),Decode(data,"trans"),option,duration);
     }
     public static bool Accept(Choice candidate,Song s){
-        if(Lyrics.Score(candidate,s)<0||!Meta.Same(candidate.Artist,NormalizeArtist(s.Artist)))return false;
-        var name=Norm(Meta.Clean(candidate.Name));var wanted=Norm(s.Title);
-        if(name!=wanted)return false;
-        if(s.Duration>0&&candidate.Duration>0&&Math.Abs(s.Duration-candidate.Duration)>Math.Max(5,s.Duration*.03))return false;
-        return true;
+        if(candidate.Instrumental||Identity.ArtistRank(candidate,s)==0||Lyrics.Score(candidate,s)<0)return false;
+        return s.Duration<=0||candidate.Duration<=0||Math.Abs(s.Duration-candidate.Duration)<=Math.Max(5,s.Duration*.03);
     }
-    public static string Key(Song song,bool qq)=>"platform/"+Files.Hash($"{(qq?QQ:Net)}|{song.Key}|{Math.Round(song.Duration)}|2");
+    public static string Key(Song song,bool qq)=>"platform/"+Files.Hash($"{(qq?QQ:Net)}|{Identity.CacheKey(song)}|3");
     public static Sheet? Cached(Song song,bool qq,Preferences p){
         string key=Key(song,qq);
         return p.KeepCache&&DateTime.UtcNow-File.GetLastWriteTimeUtc(Files.PathFor(key))<TimeSpan.FromDays(30)&&
              Files.Get<Sheet>(key) is {Lines.Count:>0} saved?saved:null;
+    }
+    // A repeat should not block on a provider that had no translation last time.
+    // Re-check the preferred provider after one day, or immediately on Refresh.
+    internal static string LastKey(Song song,Preferences p)=>"platform/"+Files.Hash($"chosen|{p.TranslationOrder}|{Identity.CacheKey(song)}|{p.Second}|{p.Estimate}");
+    internal static Sheet? Last(Song song,Preferences p){
+        if(!p.Lookup||!p.KeepCache||p.TranslationOrder=="ai")return null;
+        var key=LastKey(song,p);
+        return DateTime.UtcNow-File.GetLastWriteTimeUtc(Files.PathFor(key))<TimeSpan.FromDays(1)?Files.Get<Sheet>(key):null;
     }
     public static bool ConfirmWords(Sheet basis,Sheet other){
         static HashSet<string> LinesOf(Sheet s)=>s.Lines.Select(l=>Norm(l.Text)).Where(x=>x.Length>=5).ToHashSet();
         var a=LinesOf(basis);var b=LinesOf(other);
         if(Math.Min(a.Count,b.Count)<5)return false;
         int matches=a.Count(b.Contains);
-        return matches>=5&&matches>=Math.Max(a.Count,b.Count)*.50;
+        if(matches<5||matches<Math.Max(a.Count,b.Count)*.50)return false;
+        int cursor=0,ordered=0;
+        var target=other.Lines.Select(l=>Norm(l.Text)).ToArray();
+        foreach(var word in basis.Lines.Select(l=>Norm(l.Text)).Where(b.Contains).Distinct()){
+            int pos=Array.IndexOf(target,word,cursor);
+            if(pos>=0){cursor=pos+1;ordered++;}
+        }
+        return ordered>=5&&ordered>=matches*.7;
     }
     static bool Near(Choice choice,Song song)=>song.Duration>0&&choice.Duration>0&&
-        Math.Abs(song.Duration-choice.Duration)<3&&Norm(Meta.Clean(choice.Name))==Norm(song.Title);
+        Math.Abs(song.Duration-choice.Duration)<3&&Identity.SameVersion(choice,song)&&
+        (Identity.ArtistRank(choice,song)>0||Identity.TitleRank(choice,song)>0&&
+          Regex.IsMatch(choice.Artist,@"[\u3400-\u9FFFぁ-ヿ가-힣]")!=Regex.IsMatch(song.Artist,@"[\u3400-\u9FFFぁ-ヿ가-힣]"));
+    // If only the band is known, do not pick a singer by search order.
+    internal static bool Ambiguous(Choice candidate,IEnumerable<Choice> pool,Song song)=>pool.Any(c=>
+        c.NetId!=candidate.NetId&&Accept(c,song)&&Identity.ArtistRank(c,song)==Identity.ArtistRank(candidate,song)&&
+        Norm(c.Artist)!=Norm(candidate.Artist)&&Math.Abs(c.Duration-candidate.Duration)<3);
     public static Task<Sheet?> Fetch(Song s,bool qq,Preferences p,CancellationToken token)=>Fetch(s,qq,p,token,null);
     public static async Task<Sheet?> Fetch(Song s,bool qq,Preferences p,CancellationToken token,Task<Sheet?>? basis){
         string service=qq?QQ:Net;
         if(Cached(s,qq,p) is Sheet saved)return saved;
-        var title=Meta.Han(s.Title);var artist=NormalizeArtist(s.Artist);
+        var title=Meta.Han(s.Title);var artist=Identity.SearchArtist(s.Artist);
         var seen=new HashSet<long>();Sheet? best=null,original=null;
         var full=(title+" "+artist).Trim();
-        var terms=new[]{full,title}.Distinct().Select(q=>(q,suggest:qq)).ToList();
-        if(qq)terms.Add((full,false));
+        // Full results carry aliases, album and duration. Smartbox has no version clock.
+        var terms=new[]{full,title}.Distinct().Select(q=>(q,suggest:false)).ToList();
+        if(qq)terms.Add((title,true));
         foreach(var (query,suggest) in terms){
             token.ThrowIfCancellationRequested();
             List<(Choice c,string mid)> matches;
@@ -166,10 +203,12 @@ public static class ChineseLyrics
                 if(e is HttpRequestException{StatusCode:HttpStatusCode.TooManyRequests})break;
                 Files.Log(e);continue;
             }
+            var pool=matches.Select(x=>x.c).ToArray();
             foreach(var (candidate,mid) in matches.Where(x=>Accept(x.c,s)||basis!=null&&Near(x.c,s))
-                .OrderByDescending(x=>Accept(x.c,s)).ThenByDescending(x=>Norm(NormalizeArtist(x.c.Artist))==Norm(artist))
-                .ThenByDescending(x=>Lyrics.Score(x.c,s)).Take(2)){
+                .OrderByDescending(x=>Accept(x.c,s)).ThenByDescending(x=>Lyrics.Score(x.c,s)).Take(3)){
                 if(!seen.Add(candidate.NetId))continue;
+                bool verify=!Accept(candidate,s)||Ambiguous(candidate,pool,s);
+                if(verify&&basis==null)continue;
                 Sheet sheet;
                 try{sheet=await Load(candidate,mid,s.Duration,token);}
                 catch(Exception e)when(!token.IsCancellationRequested&&e is HttpRequestException or JsonException or KeyNotFoundException or TaskCanceledException){
@@ -177,7 +216,7 @@ public static class ChineseLyrics
                     Files.Log(e);continue;
                 }
                 if(sheet.Estimated||sheet.Lines.Count==0)continue;
-                if(!Accept(candidate,s)){
+                if(verify){
                     if(basis==null||await basis.WaitAsync(token) is not Sheet reference||!ConfirmWords(reference,sheet))continue;
                 }
                 if(sheet.Credit==""){
@@ -187,7 +226,7 @@ public static class ChineseLyrics
                 if(best==null||sheet.Lines.Count(l=>l.Zh.Length>0)>best.Lines.Count(l=>l.Zh.Length>0))best=sheet;
                 if(sheet.Lines.Count(l=>l.Zh.Length>0)>=sheet.Lines.Count*.75)break;
             }
-            if(best!=null||seen.Count>=2)break;
+            if(best!=null||original!=null||seen.Count>=3)break;
         }
         token.ThrowIfCancellationRequested();
         if(best!=null&&p.KeepCache)Files.Set(Key(s,qq),best);
@@ -229,6 +268,8 @@ public static class ChineseLyrics
             }
         }
         token.ThrowIfCancellationRequested();
+        if(!pinned&&p.KeepCache&&result is {Credit.Length:>0}&&!token.IsCancellationRequested)
+            Files.Set(LastKey(s,p),result);
         return result??fallback;
     }
 }

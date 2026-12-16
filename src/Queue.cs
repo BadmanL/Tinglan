@@ -7,9 +7,9 @@ using Microsoft.Win32;
 
 namespace Tinglan;
 
-public record Track(string Title,string Artist,int Seconds,string Art="",string Video="",string Playlist="",bool Radio=false,string Raw="",int Order=-1,string OriginalAuthor="")
+public record Track(string Title,string Artist,int Seconds,string Art="",string Video="",string Playlist="",bool Radio=false,string Raw="",int Order=-1,string OriginalAuthor="",bool Spotify=false)
 {
-    public string Key=>Files.Hash(Title.Trim().ToLowerInvariant()+"|"+Artist.Trim().ToLowerInvariant());
+    public string Key=>Files.Hash((Spotify?"spotify|":"")+Title.Trim().ToLowerInvariant()+"|"+Artist.Trim().ToLowerInvariant());
     public string Id=>Video.Length==11?Video:Key;
     public static bool Same(Track a,Track b)=>a.Video!=""&&b.Video!=""?a.Video==b.Video:a.Key==b.Key;
     public bool Matches(Song s){
@@ -20,6 +20,7 @@ public record Track(string Title,string Artist,int Seconds,string Art="",string 
     public static string VideoCode(string s)=>Regex.IsMatch(s,@"\A[A-Za-z0-9_-]{11}\z")?s:"";
     public static string ListCode(string s)=>Regex.IsMatch(s,@"\A[A-Za-z0-9_-]{2,128}\z")?s:"";
     public string OpenUrl(bool desktop){
+        if(Spotify)return "https://open.spotify.com/search/"+Uri.EscapeDataString((Title+" "+Artist).Trim());
         if(VideoCode(Video)=="")return "https://music.youtube.com/search?q="+Uri.EscapeDataString((Title+" "+Artist).Trim());
         string list=ListCode(Playlist);
         if(desktop)return "ytmd://play/"+Video+(list==""?"":"/"+list);
@@ -29,7 +30,7 @@ public record Track(string Title,string Artist,int Seconds,string Art="",string 
         if(!Uri.TryCreate(value,UriKind.Absolute,out var uri)||uri.Scheme!="https"||!uri.IsDefaultPort||uri.UserInfo.Length!=0)return "";
         return new[]{".googleusercontent.com",".ytimg.com",".ggpht.com"}.Any(s=>uri.Host.EndsWith(s,StringComparison.OrdinalIgnoreCase))?uri.AbsoluteUri:"";
     }
-    public static Track Local(Song s)=>new(s.Title,s.Artist,(int)Math.Round(s.Duration));
+    public static Track Local(Song s)=>new(s.Title,s.Artist,(int)Math.Round(s.Duration),Spotify:s.Spotify);
 }
 public record Playlist(List<Track> Items,int Index,bool Shuffle=false,int Repeat=0)
 {
@@ -176,7 +177,7 @@ sealed partial class Shell
     }
     void UpdateQueue(){
         var song=current?.Song;
-        webFeed=song==null?null:bridge?.Match(song);
+        webFeed=song==null||song.Spotify?null:bridge?.Match(song);
         lastWebList=UseWeb?online?.List:null;
         var synced=UseWeb?lastWebList:song!=null&&desktopQueue?.Matches(song)==true?desktopQueue:webFeed?.List;
         nowTrack=synced?.Active??(song==null?null:Track.Local(song));
@@ -221,6 +222,6 @@ sealed partial class Shell
         using var protocol=Registry.ClassesRoot.OpenSubKey(@"ytmd\shell\open\command");
         bool desktop=protocol!=null&&(current==null||current.Song.Desktop);
         Process.Start(new ProcessStartInfo(track.OpenUrl(desktop)){UseShellExecute=true});
-        Toast(track.Video==""?"已在 YouTube Music 中搜索":desktop?"已发送到 YouTube Music Desktop":"已在 YouTube Music 中打开");
+        Toast(track.Spotify?"已在 Spotify 中搜索":track.Video==""?"已在 YouTube Music 中搜索":desktop?"已发送到 YouTube Music Desktop":"已在 YouTube Music 中打开");
     }
 }
