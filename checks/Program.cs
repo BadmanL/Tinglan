@@ -68,6 +68,10 @@ Check(Media.Matches("auto",spotify.Id)&&Media.Matches("spotify","Spotify.exe")&&
     Media.Matches("spotify-web","Chrome")&&!Media.Matches("spotify-web",MusicWeb.SourceId),"Spotify 桌面版、商店版、外部浏览器来源隔离");
 Check(spotify.Spotify&&!spotify.Desktop&&Track.Local(spotify).OpenUrl(true).StartsWith("https://open.spotify.com/search/")&&
     Track.Local(spotify).Key!=Track.Local(hoyo).Key&&Song.Make("Song - Remix","Artist",200,"Spotify","Spotify.exe").Title=="Song - Remix","Spotify 版本名、本地收藏与搜索去向");
+Check(Translator.Vocal("Oh I oh I oh I")=="哦哎，哦哎，哦哎"&&Translator.Vocal("Oh I know why")==null&&
+      Translator.Vocal("Oh I")==null,"区分重复哼唱和歌曲中有含义的代词");
+Check(!Translator.IsTranslation("I am listening","我现在会用简体中文来翻译用户提供的句子。")&&
+      Translator.IsTranslation("The crowd comes closer","人群逐渐靠近"),"过滤混进歌词的模型自述");
 Check(!Translator.IsTranslation("Don't go.","请离开。")&&!Translator.IsTranslation("Test","当然，以下是中文译文")&&
       Translator.Vocal("Oh~oh~")== "哦哦"&&Translator.Vocal("Ba ee ya~")=="吧咿呀","否定、提示泄漏与非语义哼唱");
 var preview14=Song.Make("Ex Nihilo - HOYO-MiX, MIREI | Spotify","",28.24,"Chrome","Chrome");
