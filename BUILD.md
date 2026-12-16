@@ -1,4 +1,4 @@
-# 听澜 1.4 · Build and test
+# 听澜 1.6 · Build and test
 
 Windows x64 桌面应用。C# 与 WinForms 负责 Windows 媒体会话、歌词、推理与窗口控制，WebView2 加载嵌入程序的本地界面。
 
@@ -58,6 +58,15 @@ dotnet run --project checks -c Release
 - ReadyLyrics.cs 管理已缓存译文的即时展示和下一首预载。预载不使用外部翻译服务。ModelPack.cs 在用户选择后下载可选的 Qwen3 4B 或 Whisper Small 模型，按长度和 SHA-256 校验后再启用。
 - Translate.cs 管理本机推理子进程和兼容 Chat Completions 的可选服务。Listener.cs 使用每进程回环和 Whisper，漏词重试仅使用当前播放进程在内存中的声音，暂停或跳转后清空上下文。
 - ui 目录包含本地界面、歌词定位和设置。所有脚本和样式都编入主程序。
+
+## 1.6 验收
+
+主窗口、播放列表和迷你歌词使用同一个 WebView2 页面，沿用 Segoe UI Variable、Segoe UI 和 Microsoft YaHei UI。原词和译文行高分别为字号的 1.32 与 1.5 倍。用同一首歌切换列表，核对封面、标题、进度条、背景和字体。手动滚动后回到当前行，检查高亮位置与提示是否遮挡歌词。
+
+- `dotnet run --project checks -c Release -- --search` 以 7 首歌曲测试三个来源。每首至少有一个来源的首条结果通过歌名、歌手和版本检查，且含 8 行以上歌词才算通过。服务限流和地区差异会影响结果。
+- `Playback.cs` 保存当前曲目、时间、翻译与播放队列。最小化 6 秒后，普通跟唱窗口会释放 WebView2。手动浏览、对话框、队列及屏幕阅读器需要保留页面。恢复窗口时检查当前行与译文。`TL_QA=1` 会在指定的测试目录记录帧回调间隔与滚动位置偏差。帧回调频率不代表屏幕实际呈现帧率。
+- `Finder.cs` 只负责手动检索。预览和确认都核对搜索批次及当前曲目。 `LyricPolicy.cs` 在显示时生成简体视图，统一判断是否需要补译。默认有平台译文时不读旧 AI 补译。
+- 测性能时给两个版本指定不同的 TL_DATA 目录，同一设备播放同一首歌，用 Windows 的 PerfProc 进程树计数器记录私有工作集和累计 CPU 时间，用 GPU Engine 的 RunningTime 和 GPU Process Memory 的 DedicatedUsage、SharedUsage 记录 GPU 活动与显存。关闭测量用的 TL_QA 后再分发。
 
 ## Building on Windows x64
 

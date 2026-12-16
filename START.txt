@@ -1,4 +1,4 @@
-听澜 1.4  /  Tinglan 1.4
+听澜 1.6  /  Tinglan 1.6
 
 1. 右键下载的 ZIP，选「全部解压」。
 2. 打开解压出来的文件夹，双击 Tinglan.exe。请把「音源引擎」留在旁边。
@@ -6,6 +6,8 @@
    Spotify 网页版请暂停其他标签页的音频。试听时，点击正在唱的那行来同步。
 
 按 M 预览下一句，Esc 返回。按 Q 看列表，B 切换双语与原文，Ctrl + F 搜索或导入歌词。
+搜索时点结果预览，确认后点「使用此版本」。繁体歌只显示简体。
+设置 → 翻译与 AI → 有平台译文时不补译。关闭后，AI 会补充缺失的译文。
 点右上角齿轮 → 通用，可以选语言或关闭下一句预览。
 中文系统默认中文，其他系统默认英文。歌词仍翻译为中文。
 歌曲匹配需要联网。翻译和听写默认在电脑上完成，偶尔会漏词或翻错。
@@ -18,6 +20,7 @@
 
 M opens mini lyrics with the next line. Esc returns. Q opens the queue. B changes lyrics mode.
 Ctrl + F finds or imports lyrics. Settings → General lets you change the language and preview.
+Select a result to preview it, then choose Use this version. With platform translations, gaps stay blank by default.
 Song lookup needs internet. Chinese translation and transcription run locally by default and may be inaccurate.
 This build is unsigned. Download only from the project release page.
 
