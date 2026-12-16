@@ -41,7 +41,7 @@ public class Translator : IDisposable
     }
     public void Idle(){
         if(!guard.Wait(0))return;
-        try{if(Environment.TickCount64-lastUsed>180000)Stop();}finally{guard.Release();}
+        try{if(Environment.TickCount64-lastUsed>12000)Stop();}finally{guard.Release();}
     }
     public void Dispose(){
         lock(this){if(disposed)return;disposed=true;Stop();if(job!=0)CloseHandle(job);}
@@ -242,6 +242,14 @@ public class Translator : IDisposable
     }
     public static Preferences Language(Sheet sheet,Preferences p)=>sheet.Lines.Count(l=>Regex.IsMatch(l.Text,@"[ぁ-ヿ가-힣]"))>=Math.Max(1,sheet.Lines.Count/5)?p with{SmartSkip=false}:p;
     public async Task Run(Song song,Sheet sheet,Preferences prefs,Func<double> position,Action<Dictionary<int,string>,int,int> update,CancellationToken cancel,Dictionary<string,string>? transient=null){
+        cancel.ThrowIfCancellationRequested();
+        sheet=LyricPolicy.View(sheet);
+        if(prefs.Engine=="off"||LyricPolicy.Block(sheet,prefs)){
+            var supplied=sheet.Lines.Select((l,i)=>(l,i)).Where(x=>x.l.Zh!="")
+                .ToDictionary(x=>x.i,x=>Meta.Han(x.l.Zh,prefs.Script=="繁體中文"));
+            update(supplied,0,0);
+            return;
+        }
         string path=CacheId(song,prefs);
         var memory=transient??Memory(song,prefs);
         var needed=new Dictionary<string,List<int>>();

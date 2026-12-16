@@ -21,7 +21,7 @@ if(!(Test-Path engine.br) -or !(Test-Path engine-index.txt) -or (Compare-Object 
  [IO.File]::Move((Join-Path $PSScriptRoot 'engine.br.tmp'),(Join-Path $PSScriptRoot 'engine.br'),$true)
  Set-Content -LiteralPath engine-index.txt -Value $index -Encoding Ascii
 }
-dotnet publish src/Tinglan.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PackEngine=true -p:ContinuousIntegrationBuild=true -p:SatelliteResourceLanguages="en%3Bzh-Hans%3Bzh-Hant" -o portable
+dotnet publish src/Tinglan.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PackEngine=true -p:ContinuousIntegrationBuild=true -p:SatelliteResourceLanguages="en%3Bzh-Hans%3Bzh-Hant" -o portable
 if($LASTEXITCODE -ne 0){throw 'Publish failed'}
 Copy-Item 'portable/Tinglan.exe' -Destination (Join-Path $Destination 'Tinglan.exe') -Force
 $pkgs=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{Join-Path $env:USERPROFILE '.nuget\packages'}

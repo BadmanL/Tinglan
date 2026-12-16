@@ -17,9 +17,11 @@ public static class ChineseLyrics
     static bool IsZh(string s)=>Regex.IsMatch(s,@"[\u3400-\u9FFF]")&&!Regex.IsMatch(s,@"[ぁ-ヿ가-힣]");
     static bool Valid(Line l)=>l.Time>=0&&IsZh(l.Text)&&!Metadata.IsMatch(l.Text)&&
         !Regex.IsMatch(l.Text,@"(纯音乐|纯音樂|暂[无無]翻译|[暂暫]無翻譯|翻译贡献者|[暂暫][无無]歌[词詞]|[请請]欣[赏賞])");
+    internal static bool IsCredit(string s)=>Metadata.IsMatch(s);
     public static bool Needs(Sheet? sheet,Preferences prefs){
         if(!prefs.Lookup||prefs.TranslationOrder=="ai"||sheet?.Instrumental==true)return false;
         if(sheet==null)return true;
+        if(LyricPolicy.Traditional(sheet))return false;
         return sheet.Lines.Any(l=>l.Zh.Length==0&&!Metadata.IsMatch(l.Text)&&!Translator.Skip(l.Text,prefs)&&Translator.Vocal(l.Text)==null);
     }
     public static Sheet Join(string original,string translated,Choice option,double duration){
@@ -90,7 +92,7 @@ public static class ChineseLyrics
     static async Task<JsonDocument> QGet(string url,CancellationToken ct){
         using var request=new HttpRequestMessage(HttpMethod.Get,url);
         request.Headers.Referrer=new Uri("https://y.qq.com/");
-        request.Headers.UserAgent.ParseAdd("Tinglan/1.4 (Windows; personal lyrics viewer)");
+        request.Headers.UserAgent.ParseAdd("Tinglan/1.5 (Windows; personal lyrics viewer)");
         using var res=await Client.SendAsync(request,ct);
         res.EnsureSuccessStatusCode();
         return JsonDocument.Parse(await res.Content.ReadAsByteArrayAsync(ct));
@@ -109,7 +111,7 @@ public static class ChineseLyrics
         }
         return all;
     }
-    static async Task<List<(Choice c,string mid)>> Candidates(string q,string service,CancellationToken ct,bool suggest=false){
+    internal static async Task<List<(Choice c,string mid)>> Candidates(string q,string service,CancellationToken ct,bool suggest=false){
         if(service==Net)return (await Lyrics.Search(q,true,ct)).Select(c=>(c,"")).ToList();
         if(suggest)return await Suggestions(q,ct);
         using var doc=await QGet("https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=8&w="+Uri.EscapeDataString(q),ct);
@@ -127,7 +129,9 @@ public static class ChineseLyrics
             using var doc=await Lyrics.Get($"song/lyric?id={option.NetId}&lv=-1&kv=-1&tv=-1",true,ct);
             var r=doc.RootElement;
             string GetPart(string key)=>r.TryGetProperty(key,out var l)&&l.ValueKind==JsonValueKind.Object?Str(l,"lyric"):"";
-            return Join(GetPart("lrc"),GetPart("tlyric"),option,duration);
+            var sheet=Join(GetPart("lrc"),GetPart("tlyric"),option,duration);
+            return sheet.Lines.Count==0&&r.TryGetProperty("nolyric",out var flag)&&flag.ValueKind==JsonValueKind.True?
+                sheet with{Instrumental=true}:sheet;
         }
         var body=new Dictionary<string,object>{
             ["comm"]=new{ct=24,cv=0},
@@ -194,6 +198,7 @@ public static class ChineseLyrics
         var full=(title+" "+artist).Trim();
         // Full results carry aliases, album and duration. Smartbox has no version clock.
         var terms=new[]{full,title}.Distinct().Select(q=>(q,suggest:false)).ToList();
+        if(Identity.LocalQuery(s) is {} local)terms.Insert(0,(local,false));
         if(qq)terms.Add((title,true));
         foreach(var (query,suggest) in terms){
             token.ThrowIfCancellationRequested();

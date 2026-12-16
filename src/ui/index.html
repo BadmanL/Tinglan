@@ -9,12 +9,12 @@
 <style>/*style*/</style>
 </head>
 <body class="idle">
-<div class="atmos"><img id="blur" alt=""><div></div></div>
+<div class="atmos"><canvas id="blur" aria-hidden="true" hidden></canvas><div></div></div>
 <header class="drag">
  <div class="brand"><svg viewBox="0 0 38 32"><g fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"><path d="M4 13v7m7-13v19m7-22v16m7-9v13m7-11v5"/></g></svg>听澜</div>
  <i class="divider"></i>
  <button id="source" data-do="settings" title="选择播放来源"><i class="yt"></i><span id="appName">YouTube Music</span><i data-icon="down"></i></button>
- <div class="grow"></div>
+ <div class="grow" id="lyricHint" aria-hidden="true"></div>
  <button class="tool" id="idleQueue" data-do="toggleQueue" title="播放列表 (Q)"><i data-icon="queue"></i>播放列表</button>
  <button class="tool" data-do="insideWeb" data-icon="globe" title="打开 YouTube Music 内置网页" aria-label="打开 YouTube Music 内置网页"></button>
  <button class="tool" data-do="mini" data-icon="mini" title="迷你歌词 (M)"></button>
@@ -71,6 +71,7 @@
    <button id="engine" data-do="ai" title="翻译设置"></button>
  </div>
  <div class="grow"></div>
+ <span id="singleMode" hidden></span>
  <div class="seg" id="layout" title="切换显示模式 (B)">
    <button data-layout="both">双语</button><button data-layout="original">原文</button><button data-layout="zh">中文</button>
  </div>

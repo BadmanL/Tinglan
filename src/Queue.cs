@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.Win32;
 
 namespace Tinglan;
@@ -105,7 +107,7 @@ public static class DesktopQueue
         await pipe.WriteAsync(new byte[]{1,0,0,0,2,0,0,0,118,49},ct);
         using var stop=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var beat=Ping(pipe,stop.Token);
-        byte[] head=new byte[8];string last="";
+        byte[] head=new byte[8],buffer=[];string last="";
         try{
             while(true){
                 using var read=CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -117,12 +119,13 @@ public static class DesktopQueue
                 await pipe.ReadExactlyAsync(head,read.Token);
                 int name=BitConverter.ToInt32(head,0),size=BitConverter.ToInt32(head,4);
                 if(name is <=0 or >512||size is <0 or >12000000)throw new InvalidDataException("IPC length");
-                byte[] buf=new byte[name+size];await pipe.ReadExactlyAsync(buf,read.Token);
-                if(Encoding.UTF8.GetString(buf,0,name)!="state-update")continue;
-                using var doc=JsonDocument.Parse(buf.AsMemory(name,size));
+                if(buffer.Length<name+size)buffer=new byte[name+size];
+                await pipe.ReadExactlyAsync(buffer.AsMemory(0,name+size),read.Token);
+                if(!buffer.AsSpan(0,name).SequenceEqual("state-update"u8))continue;
+                using var doc=JsonDocument.Parse(buffer.AsMemory(name,size));
                 var r=doc.RootElement;
                 if(!Queue(r,out var q)){if(last!="")emit(null);last="";continue;}
-                var identity=Files.Hash(q.GetRawText()+Str(r,"playlistId")+(r.TryGetProperty("video",out var v)?Str(v,"id"):""));
+                var identity=Convert.ToHexString(SHA256.HashData(JsonMarshal.GetRawUtf8Value(q)))+"|"+Str(r,"playlistId")+"|"+(r.TryGetProperty("video",out var v)?Str(v,"id"):"");
                 if(identity==last)continue;
                 last=identity;emit(Parse(r));
             }

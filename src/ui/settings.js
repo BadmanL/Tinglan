@@ -1,9 +1,11 @@
 let tab='settings',customEngine=false;
 function modal(type,title,compact,body){
+ send('busy');if(type!=='sync')clearTimeout(clockTimer);if(popup==='library')endSearch();
  popup=type;$('veil').hidden=false;$('dialog').classList.toggle('compact',compact);$('modalTitle').textContent=title;
  $('dialogBody').innerHTML=body;
 }
-function dismiss(){popup='';$('veil').hidden=true;$('dialogBody').replaceChildren();customEngine=false;}
+function dismiss(){if(popup==='library')endSearch();popup='';$('veil').hidden=true;$('dialogBody').replaceChildren();customEngine=false;tick();rest();}
+function rest(){if(!popup&&!queueOpen&&!hold)send('rest',{anchor:clipOffset,key:song?.key});}
 function dismissTrack(){if(popup&&popup!=='prefs')dismiss();}
 function row(label,content,note=''){return '<div class="row"><div><b>'+label+'</b>'+(note?'<small>'+esc(note)+'</small>':'')+'</div>'+content+'</div>';}
 function toggle(k,title,note){return row(title,'<input type="checkbox" aria-label="'+title+'" data-field="'+k+'" '+(prefs[k]?'checked':'')+'>',note);}
@@ -41,10 +43,11 @@ function settings(which='settings'){
  }
  if(tab==='ai'){
   const eng=customEngine?'remote':prefs.engine;
-  content=select('translationOrder',L('翻译优先级'),[['netease',L('网易云 → QQ 音乐 → AI')],['qq',L('QQ 音乐 → 网易云 → AI')],['ai',L('仅 AI')] ],prefs.lookup?L('优先使用平台逐行译文，缺行才用 AI 补译。'):L('已关闭自动检索，平台译文暂不可用。'))+
+  content=select('translationOrder',L('翻译优先级'),[['netease',L('网易云 → QQ 音乐 → AI')],['qq',L('QQ 音乐 → 网易云 → AI')],['ai',L('仅 AI')] ],prefs.lookup?L('按顺序查找中文译文。选择「仅 AI」可跳过平台检索。'):L('已关闭自动检索，平台译文暂不可用。'))+
+  toggle('skipAiWithPlatform',L('有平台译文时不补译'),L('只要匹配到一行平台译文，整首歌就保留未译处。完全没有译文时仍可用 AI。'))+
   select('script',L('目标语言'),[['简体中文',L('简体中文')],['繁體中文',L('繁體中文')]])+
   row(L('AI 补译引擎'),'<select id="engineList" aria-label="'+L('AI 补译引擎')+'">'+options([['local',L('本地 AI · Qwen3')],['remote',L('兼容 OpenAI 的接口')],['off',L('关闭 AI 补译')]],eng)+'</select>')+
-  (eng==='local'?note(installed?L('轻量版 Qwen3 0.6B 在本机运行，无需密钥。长句可能有误，优先翻译当前行，空闲 3 分钟后释放模型。'):L('缺少模型，请确认程序旁保留了音源引擎目录。'))+
+  (eng==='local'?note(installed?L('轻量版 Qwen3 0.6B 在本机运行，无需密钥。长句可能有误，优先翻译当前行，空闲约 15 秒后释放模型。'):L('缺少模型，请确认程序旁保留了音源引擎目录。'))+
     (pro?toggle('quality',L('使用原版 Qwen3 4B'),L('关闭后使用轻量版。两种模型都在本机运行。')):
       installing&&speechDownload?'':installing?row(L('原版 Qwen3 4B'),'<div class="actions"><span id="progress4B">'+L('下载中 · ')+modelPercent+'%</span>'+act('cancelModel',L('取消'))+'</div>'):
       row(L('可选 · 原版 Qwen3 4B'),act('installModel',L('下载 4B · 2.50 GB')),L('从 Hugging Face 下载并校验，安装后可切换。')))+
@@ -57,7 +60,7 @@ function settings(which='settings'){
   }
   if(eng!=='off'){
     content+=select('style',L('AI 译文风格'),[['自然',L('自然')],['直译',L('直译')],['诗意',L('诗意')]])+
-     toggle('smartSkip',L('跳过已有的中文'),L('纯汉字歌词只做简繁转换，关闭后可整首翻译。'))+
+     toggle('smartSkip',L('跳过已有的中文'),L('繁体中文歌自动显示简体单语。此选项控制其他歌曲中的中文行。'))+
      '<div class="actions" style="margin-top:14px">'+act('test',L('测试 AI'),true)+act('retranslate',L('重新补译本曲'))+'</div><div class="note" id="testResult"></div>';
   }
  }
@@ -91,7 +94,7 @@ function settings(which='settings'){
   content=[[L('播放 / 暂停'),'Space'],[L('上一首 / 下一首'),'←','→'],[L('播放列表 / 歌词'),'Q'],[L('提前 / 延后 0.1 秒'),']','['],[L('切换双语、原文和中文'),'B'],[L('迷你歌词'),'M'],[L('窗口置顶'),'T'],[L('搜索歌词或当前列表'),'Ctrl','F'],[L('设置'),'Ctrl',','],[L('返回当前行 / 关闭面板'),'Esc']].map(([title,...keys])=>row(title,'<div class="kbd">'+keys.map(k=>'<kbd>'+k+'</kbd>').join('')+'</div>')).join('')+note(L('窗口处于前台时生效。播放控制和点击歌词跳转需要播放器允许。'));
  }
  const links=[['settings','settings',L('通用')],['text','text',L('歌词显示')],['ai','ai',L('翻译与 AI')],['queue','queue',L('播放列表')],['catalog','lines',L('来源与缓存')],['keys','keyboard',L('快捷键')]];
- modal('prefs',L('设置'),false,'<nav>'+links.map(([k,g,title])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+icon(g)+title+'</button>').join('')+'<div class="grow"></div><small>'+L('听澜　1.4')+'</small></nav><section class="content">'+content+'</section>');
+ modal('prefs',L('设置'),false,'<nav>'+links.map(([k,g,title])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+icon(g)+title+'</button>').join('')+'<div class="grow"></div><small>'+L('听澜　1.5')+'</small></nav><section class="content">'+content+'</section>');
  if(tab==='ai')showTest();
 }
 function showTest(){
@@ -102,17 +105,62 @@ function showTest(){
  if(b)b.disabled=!!testResult?.busy;
  if(testResult)$('testResult').scrollIntoView({block:'nearest'});
 }
+let queryId=0,peekIndex=-1,searchDirty=false;
+function endSearch(){
+ ++queryId;peekIndex=-1;searchDirty=false;
+ send('closeSearch');
+}
 function library(){
  if(!song)return;
- modal('library',L('选择歌词'),true,'<div class="content"><div class="finder"><input id="query" type="text" maxlength="160" placeholder="'+L('歌名或歌手')+'" value="'+esc(song.title+' '+song.artist)+'"><select id="provider"><option>LRCLIB</option><option>'+L('网易云音乐')+'</option></select>'+act('search',L('搜索'),true)+'</div>'+
- '<div id="results"></div><div class="hint">'+esc(sheet?.info?L('当前匹配 · ')+sheet.info:L('选择一个版本后，会为这首歌记住选择。'))+'</div>'+
+ modal('library',L('选择歌词'),true,'<div class="content library"><div class="finder"><input id="query" type="search" maxlength="160" placeholder="'+L('歌名或歌手')+'" aria-label="'+L('歌名或歌手')+'"><select id="provider" aria-label="'+L('歌词来源')+'">'+
+ options([['all',L('全部来源')],['net',L('网易云音乐')],['qq',L('QQ 音乐')],['lrc','LRCLIB']],'all')+'</select>'+act('search',L('搜索'),true)+'</div>'+
+ '<div class="keywords"><button data-do="currentSong">'+L('当前歌曲')+'</button><button data-do="titleOnly">'+L('只搜歌名')+'</button><small id="resultCount" role="status"></small></div>'+
+ '<div id="results"></div><div id="peek" hidden></div><div class="hint">'+esc(sheet?.info?L('当前匹配 · ')+sheet.info:L('选择一个版本后，会为这首歌记住选择。'))+'</div>'+
  '<div class="actions">'+act('file',L('导入 LRC / TXT'))+act('edit',L('粘贴歌词'))+act('reload',manual?L('恢复自动匹配'):L('重新匹配'))+
  (live?act('stopListen',L('停止听写')):act('listenAsk',L('本机听写')))+'</div></div>');
+ $('query').value=(song.title+' '+song.artist).trim().slice(0,160);
  $('query').focus();$('query').select();
+ if(prefs.lookup)startSearch();
 }
-function results(items){
- if(!$('results'))return;
- $('results').innerHTML=items.map((r,i)=>'<button class="result" data-pick="'+i+'"><div><b>'+esc(r.name)+'</b><small>'+esc(r.artist+' · '+r.album)+'</small></div><em>'+(r.instrumental?L('纯音乐'):r.timed?L('逐行'):r.from==='LRCLIB'?L('纯文本'):'')+'</em><time>'+clock(r.duration)+'</time></button>').join('')||'<div class="note">'+L('未找到结果，试试只输入歌名或切换来源。')+'</div>';
+function clearResults(){
+ $('results').replaceChildren();$('peek').hidden=true;$('peek').replaceChildren();
+ $('resultCount').textContent='';peekIndex=-1;
+}
+function startSearch(){
+ const q=$('query').value.trim();
+ clearResults();searchDirty=false;
+ if(!q){endSearch();$('query').focus();return;}
+ $('resultCount').textContent=L('搜索中…');
+ send('search',{id:++queryId,q,source:$('provider').value});
+}
+function results({id,items,remaining,failed}){
+ if(!$('results')||id!==queryId)return;
+ const box=$('results'),selected=document.activeElement?.dataset.peek;
+ $('resultCount').textContent=[items.length?L('搜索结果 · ')+items.length:'',remaining?L('搜索中…'):failed&&items.length?L('部分来源暂不可用'):''].filter(Boolean).join('　');
+ const oldTop=box.scrollTop;
+ box.innerHTML=items.map(r=>{
+   const info=[r.artist,r.album].filter(Boolean).join(' · ');
+   const timing=r.instrumental?L('纯音乐'):r.from==='LRCLIB'?(r.timed?L('逐行'):L('纯文本')):'';
+   const diff=r.delta!=null&&Math.abs(r.delta)>3?(r.delta>0?'+':'')+r.delta+' s':'';
+   return '<button class="result'+(r.index===peekIndex?' chosen':'')+'" data-peek="'+r.index+'" title="'+esc(info)+'"><div><b>'+esc(r.name)+'</b><small>'+esc(info)+'</small></div><span class="origin">'+esc(L(r.from))+'<em>'+esc(r.matched?L('版本相符'):timing)+'</em></span><time>'+(r.duration?clock(r.duration):'—')+'<small>'+diff+'</small></time></button>';
+ }).join('')||(!remaining?note(failed?L('检索失败，请切换来源或稍后重试'):L('未找到结果，试试只输入歌名或切换来源。')):'');
+ box.scrollTop=oldTop;
+ if(selected!=null)box.querySelector('[data-peek="'+selected+'"]')?.focus({preventScroll:true});
+}
+function previewResult(index){
+ peekIndex=index;
+ const b=$('peek');b.hidden=false;b.textContent=L('读取歌词…');
+ all('[data-peek]').forEach(n=>n.classList.toggle('chosen',+n.dataset.peek===index));
+ send('peek',{id:queryId,index});
+}
+function showResult(d){
+ const b=$('peek');
+ if(!b||queryId!==d.id||peekIndex!==d.index)return;
+ if(d.error){b.textContent=L(d.error);return;}
+ const title=d.instrumental?L('纯音乐'):[d.estimated?L('纯文本'):L('逐行同步'),d.total+L(' 行'),d.singleChinese?L('简体中文 · 单语'):d.zh?L('中文译文 ')+d.zh+' / '+d.total:L('未附中文译文')].join(' · ');
+ b.innerHTML='<div class="peekHead"><b>'+esc(title)+'</b>'+act('useResult',L('使用此版本'),true)+'</div>'+
+ d.rows.map(row=>'<p><time>'+(row.time>=0&&!d.estimated?clock(row.time):'♪')+'</time><span>'+esc(row.text)+(row.zh?'<em>'+esc(row.zh)+'</em>':'')+'</span></p>').join('');
+ b.scrollIntoView({block:'nearest'});
 }
 function sync(){
  modal('sync',L('单曲时间校准'),true,'<section class="content"><div class="hint">'+esc(song.title)+L(' · 正值提前显示，负值延后显示。仅对这首歌生效。')+'</div><div class="timeAdjust"><button data-shift="-1000">−1</button><button data-shift="-100">−0.1</button><strong id="songOffset">'+signed(shift)+'</strong><button data-shift="100">+0.1</button><button data-shift="1000">+1</button></div><div class="row"><small>'+L('全局偏移 ')+signed(prefs.offset)+'</small>'+act('zero',L('单曲归零'))+'</div></section>');
@@ -154,10 +202,11 @@ function execute(action){
  case 'zero':send('offset',{ms:0});break;
  case 'browser':send('open',{browser:true});break;
  case 'refresh':send('refresh');dismiss();toast(L('正在重新检测播放器'));break;
- case 'search':
-   if(!$('query').value.trim())return;
-   $('results').innerHTML='<div class="hint">'+L('搜索中…')+'</div>';
-   send('search',{q:$('query').value.trim(),second:$('provider').selectedIndex===1});break;
+ case 'currentSong':case 'titleOnly':
+    $('query').value=(action==='titleOnly'?song.title:(song.title+' '+song.artist).trim()).slice(0,160);
+    startSearch();break;
+ case 'search':startSearch();break;
+ case 'useResult':if(peekIndex>=0)send('pick',{id:queryId,index:peekIndex});break;
  case 'edit':
    modal('edit',L('粘贴歌词'),true,'<div class="content"><div class="hint">'+L('每句一行，可包含 [00:01.00] 时间标签。保存后将用于当前歌曲。')+'</div><textarea id="editor" maxlength="120000" placeholder="'+L('在此粘贴歌词')+'"></textarea><div class="actions">'+act('paste',L('保存并使用'),true)+act('library',L('返回'))+'</div></div>');
    $('editor').focus();break;

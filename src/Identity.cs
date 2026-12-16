@@ -12,6 +12,10 @@ internal static class Identity
     static readonly Regex HanBlock=new(@"[\u3400-\u9fff]+");
     // Romanized credits and native artist names used by different catalogs.
     static string ArtistKey(string name)=>Meta.Norm(name) switch{
+        "khalilfong"=>"方大同",
+        "jaychou"=>"周杰伦",
+        "fayewong"=>"王菲",
+        "ronghaoli" or "lironghao"=>"李荣浩",
         "hiroyukisawano" or "sawanohiroyuki"=>"泽野弘之",
         "mikakobayashi" or "kobayashimika"=>"小林未郁",
         "mirei" or "mireitoyama" or "toyamamirei"=>"当山みれい",
@@ -53,10 +57,16 @@ internal static class Identity
         return !HanBlock.IsMatch(part)&&part.Length>=4&&HanBlock.Match(extra).Length==extra.Length||
                HanBlock.Match(part).Length==part.Length&&Regex.IsMatch(extra,@"^[a-z]{3,}$");
     }
+    // A translated title is scoped to its credited artist. Duration and
+    // edition checks still apply to the candidate returned by the service.
+    internal static string? LocalTitle(Song s)=>Meta.Norm(s.Title)=="noregret"&&
+        ArtistKey(s.Artist)=="李荣浩"?"不遗憾":null;
+    internal static string? LocalQuery(Song s)=>LocalTitle(s) is {} name?name+" "+ArtistKey(s.Artist):null;
     public static int TitleRank(Choice c,Song s){
         string title=Meta.Norm(Meta.Clean(c.Name)),wanted=Meta.Norm(s.Title);
         if(title==""||wanted==""||!SameVersion(c,s))return 0;
         if(title==wanted)return 60;
+        if(title==LocalTitle(s)&&ArtistRank(c,s)>0)return 53;
         if(Dual(title,wanted)||Dual(wanted,title))return 55;
         if(c.Aliases?.Any(v=>v.Length<=160&&Meta.Norm(v)==wanted)==true)return 53;
         // Some singles list the translated name only in the bilingual album title.

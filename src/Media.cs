@@ -13,8 +13,40 @@ public sealed class Media
 {
     Manager? manager;
     Session? session;
+    // Keep a single-session inventory until the manager reports a change.
+    // Always read playback status and timeline at the original cadence.
+    Session? only;
+    string onlyId="";
+    bool inventoryEvents;
+    int refreshInventory;
+    long inventoryAt;
+    void OnSessions(Manager sender,SessionsChangedEventArgs args){
+        Interlocked.Exchange(ref refreshInventory,1);
+        Changed?.Invoke();
+    }
     string lastSource="";
     string lastSong="";
+    Song? previousSong;
+    Session? watched;
+    GlobalSystemMediaTransportControlsSessionMediaProperties? metadata;
+    long metadataAt;
+    int refreshMetadata=1;
+    public Action? Changed;
+    void OnMetadata(Session sender,MediaPropertiesChangedEventArgs args){
+        Interlocked.Exchange(ref refreshMetadata,1);
+        Changed?.Invoke();
+    }
+    void Watch(Session? source){
+        if(watched==source)return;
+        if(watched!=null)try{watched.MediaPropertiesChanged-=OnMetadata;}catch{}
+        watched=source;metadata=null;
+        if(source!=null)try{source.MediaPropertiesChanged+=OnMetadata;}catch{watched=null;}
+    }
+    public void Detach(){
+        Watch(null);Changed=null;metadata=null;
+        if(inventoryEvents&&manager!=null)try{manager.SessionsChanged-=OnSessions;}catch{}
+        inventoryEvents=false;manager=null;only=null;
+    }
     string lastList="";
     long lastArtwork;
     DateTimeOffset previousStamp;
@@ -39,41 +71,76 @@ public sealed class Media
         if(play&&age>=0&&age<86400)pos+=age*rate;
         return Math.Clamp(pos,0,length>0?length:86400);
     }
-    public void Refresh(){lastSong="";lastList="";lastSource="";session=null;}
+    public void Refresh(){Watch(null);only=null;lastSong="";lastList="";lastSource="";session=null;}
     public async Task<Frame?> Read(string preference,CancellationToken cancel){
-        manager??=await Manager.RequestAsync().AsTask(cancel);
-        var all=manager.GetSessions();
-        var list=new List<SourceInfo>();
-        Session? best=null;int score=-1;
-        string current=manager.GetCurrentSession()?.SourceAppUserModelId??"";
-        foreach(var item in all){
-            try{
-                var id=item.SourceAppUserModelId;
-                bool playing=item.GetPlaybackInfo()?.PlaybackStatus==Status.Playing;
-                list.Add(new(id,Label(id),playing));
-                if(!Matches(preference,id))continue;
-                int rank=(playing?50:0)+(Desktop(id)||Spotify(id)?10:0)+(id==current?3:0)+(id==lastSource&&!playing?16:0);
-                if(rank>score){best=item;score=rank;}
-            }catch{}
+        if(manager==null){
+            manager=await Manager.RequestAsync().AsTask(cancel);
+            if(Changed!=null)try{manager.SessionsChanged+=OnSessions;inventoryEvents=true;}catch{inventoryEvents=false;}
         }
-        var key=string.Join(",",list);
-        if(key!=lastList){lastList=key;Sources?.Invoke(list);}
+        Session? best=null;
+        GlobalSystemMediaTransportControlsSessionPlaybackInfo? state=null;
+        string app="";
+        bool refresh=Interlocked.Exchange(ref refreshInventory,0)!=0;
+        if(!refresh&&inventoryEvents&&only!=null&&Environment.TickCount64-inventoryAt<2200&&Matches(preference,onlyId)){
+            try{state=only.GetPlaybackInfo();}catch{only=null;}
+            if(state!=null){
+                best=only;app=onlyId;
+                if(previousPlay!=(state.PlaybackStatus==Status.Playing))best=null;
+            }
+        }
+        if(best==null){
+            only=null;
+            var all=manager.GetSessions();
+            var list=new List<SourceInfo>();
+            int score=-1;
+            string current=all.Count>1?manager.GetCurrentSession()?.SourceAppUserModelId??"":"";
+            foreach(var item in all){
+                try{
+                    var id=item.SourceAppUserModelId;
+                    var info=item.GetPlaybackInfo();
+                    bool playing=info?.PlaybackStatus==Status.Playing;
+                    list.Add(new(id,Label(id),playing));
+                    if(info==null||!Matches(preference,id))continue;
+                    int rank=(playing?50:0)+(Desktop(id)||Spotify(id)?10:0)+(id==current?3:0)+(id==lastSource&&!playing?16:0);
+                    if(rank>score){best=item;score=rank;state=info;app=id;}
+                }catch{}
+            }
+            var key=string.Join(",",list);
+            if(key!=lastList){lastList=key;Sources?.Invoke(list);}
+            if(all.Count==1&&best!=null){
+                only=best;onlyId=app;inventoryAt=Environment.TickCount64;
+            }
+        }
         session=best;
-        if(session==null){lastSong="";lastSource="";return null;}
-        var p=await best!.TryGetMediaPropertiesAsync().AsTask(cancel).WaitAsync(TimeSpan.FromSeconds(3),cancel);
-        if(p==null||string.IsNullOrWhiteSpace(p.Title))return null;
-        var state=best.GetPlaybackInfo();
+        if(best==null||state==null){Watch(null);lastSong="";lastSource="";return null;}
+        if(watched==null||app!=lastSource)Watch(best);
         var t=best.GetTimelineProperties();
+        // Keep polling the timeline on every tick. Read media strings and the
+        // thumbnail only when notified, on a clock jump, or at the safety check.
+        bool invalid=Interlocked.Exchange(ref refreshMetadata,0)!=0;
+        if(metadata==null||watched==null||invalid||Environment.TickCount64-metadataAt>=2200||
+            previousSong?.Duration!=t.EndTime.TotalSeconds||
+            (t.LastUpdatedTime!=previousStamp&&t.Position.TotalSeconds<1.6)){
+            if(watched!=best)Watch(best);
+            metadata=await best.TryGetMediaPropertiesAsync().AsTask(cancel).WaitAsync(TimeSpan.FromSeconds(3),cancel);
+            metadataAt=Environment.TickCount64;
+            state=best.GetPlaybackInfo();t=best.GetTimelineProperties();
+        }
+        var p=metadata;
+        if(p==null||string.IsNullOrWhiteSpace(p.Title)){metadata=null;return null;}
         bool play=state.PlaybackStatus==Status.Playing;
-        double rate=state.PlaybackRate is >0 and <8?state.PlaybackRate.Value:1;
-        var app=best.SourceAppUserModelId;
+        double rate=state.PlaybackRate.GetValueOrDefault(1);
+        if(rate is not (>0 and <8))rate=1;
         double length=t.EndTime.TotalSeconds;
         if(length<=0||length>86400)length=0;
         // Web media sessions identify the browser, not the origin of the tab.
         // Keep the real process id for browser transcription consent.
         string label=preference=="spotify-web"?"Spotify Web · "+Label(app):Label(app);
-        var artist=string.IsNullOrWhiteSpace(p.Artist)?p.AlbumArtist:p.Artist;
-        var song=Song.Make(p.Title.Trim(),artist?.Trim()??"",length,label,app);
+        var artist=p.Artist;
+        if(string.IsNullOrWhiteSpace(artist))artist=p.AlbumArtist;
+        var rawTitle=p.Title.Trim();var channel=artist?.Trim()??"";
+        var song=previousSong is {} prior&&prior.Raw==rawTitle&&prior.Channel==channel&&prior.App==label&&prior.Id==app&&prior.Duration==length?
+            prior:previousSong=Song.Make(rawTitle,channel,length,label,app);
         var changed=lastSong!=song.Key+app;
         string? art=null;
         if(changed||Environment.TickCount64-lastArtwork>20000){

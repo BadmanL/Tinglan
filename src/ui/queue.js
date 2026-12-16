@@ -50,10 +50,11 @@ function toggleQueue(show=!queueOpen){
  document.body.classList.toggle('withQueue',show);qPanel.hidden=!show;
  $('queueToggle').classList.toggle('on',show);$('queueToggle').setAttribute('aria-expanded',String(show));$('idleQueue').classList.toggle('on',show);
  if(show){
+    send('busy');scrollId++;clearTimeout(clockTimer);
     if(!queueData.list&&queueTab==='queue')queueTab=queueData.likes.length?'likes':'recent';
     showTab(queueTab);
  }else{
-    qList.replaceChildren();if(song)follow();
+    qList.replaceChildren();if(song){tick();follow();}rest();
  }
 }
 function findTrack(){

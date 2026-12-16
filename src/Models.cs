@@ -50,11 +50,12 @@ public record Preferences
     public string Script {get;init;}="简体中文";
     public string Style {get;init;}="自然";
     public bool Cpu {get;init;}
+    public bool SkipAiWithPlatform {get;init;}=true;
     public bool SmartSkip {get;init;}=true;
     public int MiniOpacity {get;init;}=96;
 }
 public record Line(double Time, string Text, string Zh="",string Provider="");
-public record Sheet(List<Line> Lines, string From, bool Estimated=false, bool Instrumental=false, string Info="", string Credit="");
+public record Sheet(List<Line> Lines, string From, bool Estimated=false, bool Instrumental=false, string Info="", string Credit="",bool SingleChinese=false);
 public record Song(string Title,string Artist,string Raw,string Channel,double Duration,string App,string Id)
 {
     public string Key=>Files.Hash(Raw.Trim()+"|"+Channel.Trim());
@@ -99,7 +100,9 @@ public static class Meta
         return LCMapStringEx("zh-CN",traditional?0x4000000u:0x2000000u,s,-1,dst,dst.Capacity,0,0,0)>0?dst.ToString():s;
     }
     public static string Clean(string input){
-        var s=Regex.Replace(input,@"[\[\(【（][^\]\)】）]{0,80}(?:official|lyrics?|video|audio|字幕|歌[词詞]|翻[译譯]|mv\b|高清|4k|visuali[sz]er|feat\.?|ft\.|合作音[乐樂]人|中字|[動动][態态]|hq\b|remastered)[^\]\)】）]{0,80}[\]\)】）]", " ",RegexOptions.IgnoreCase);
+        // Parenthesized soundtrack information describes the film, not the song.
+        var s=Regex.Replace(input,@"(?<=\S)\s*[（(]\s*(?:电[视視]剧|電視劇|[电電]影|[动動][画畫])?\s*《[^》]{1,100}》\s*(?:插曲|主[题題]曲|片[头頭尾]曲|推广曲|推廣曲|原[声聲][带帶]|OST)\s*[）)]"," ",RegexOptions.IgnoreCase);
+        s=Regex.Replace(s,@"[\[\(【（][^\]\)】）]{0,80}(?:official|lyrics?|video|audio|字幕|歌[词詞]|翻[译譯]|mv\b|高清|4k|visuali[sz]er|feat\.?|ft\.|合作音[乐樂]人|中字|[動动][態态]|hq\b|remastered)[^\]\)】）]{0,80}[\]\)】）]", " ",RegexOptions.IgnoreCase);
         s=Regex.Replace(s,@"\s*(?:\||｜)\s*(?:official|live|lyrics?|[動动][態态]|MV|官方|[中英日韓韩]文).*|\s+(?:official (?:music )?(?:video|audio)|lyrics?|MV|HD|4K)\s*$","",RegexOptions.IgnoreCase);
         return Regex.Replace(s,@"\s{2,}"," ").Trim(' ','「','」','『','』','“','”','"');
     }
@@ -112,7 +115,7 @@ public static class Meta
 public static class Files
 {
     public static readonly string Root=Environment.GetEnvironmentVariable("TL_DATA")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Tinglan");
-    public static readonly string Assets=Environment.GetEnvironmentVariable("TL_MODELS")??Path.Combine(AppContext.BaseDirectory,"音源引擎");
+    public static readonly string Assets=Environment.GetEnvironmentVariable("TL_MODELS")??Path.Combine(Path.GetDirectoryName(Environment.ProcessPath)??AppContext.BaseDirectory,"音源引擎");
     public static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
     public static string Hash(string str)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(str)))[..32];
     public static string PathFor(string name)=>Path.Combine(Root,name+".json");
