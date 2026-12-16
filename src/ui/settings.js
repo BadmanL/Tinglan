@@ -122,7 +122,7 @@ function execute(action){
  if(['settings','ai','text'].includes(action)){settings(action);return;}
  switch(action){
  case 'insideWeb':dismiss();send('insideWeb');break;
- case 'installSpeech':case 'installModel':speechDownload=action==='installSpeech';installing=true;modelPercent=0;settings('ai');send(action);break;
+ case 'installSpeech':case 'installModel':speechDownload=action==='installSpeech';installing=true;modelPercent=0;settings(speechDownload?'catalog':'ai');send(action);break;
  case 'cancelModel':send(action);break;
  case 'toggleQueue':toggleQueue();break;
  case 'showList':dismiss();queueTab='queue';toggleQueue(true);break;

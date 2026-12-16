@@ -12,7 +12,7 @@ const enText=Object.freeze({
  "下载 · 190 MB":"Download · 190 MB",
  "适合复杂伴奏，识别更慢。关闭后恢复随附模型。":"Slower, for more complex recordings. Turn off to use the bundled model.",
  "Whisper Small 仅在点击后从 Hugging Face 下载并校验。":"Download and verify Whisper Small from Hugging Face on request.",
- "听写模型已校验，可在翻译设置中启用":"Speech model verified. Enable it under Translation & AI.",
+ "听写模型已校验，可在来源与缓存中启用":"Speech model verified. Enable it under Sources & cache.",
  "Spotify 桌面版":"Spotify Desktop",
  "Spotify 网页版（浏览器）":"Spotify Web (browser)",
  "Spotify · 当前歌曲、最近播放和本地喜欢":"Spotify · Current track, Recent and Liked",

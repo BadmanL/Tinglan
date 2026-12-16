@@ -325,7 +325,7 @@ function receive(type,d){
   case 'picked':dismiss();toast(L('已为这首歌保存歌词'));break;
   case 'tested':testResult={...d,text:d.ok?d.text.replace(/ 秒$/,L(' 秒')):L(d.text)};showTest();break;
   case 'download':modelPercent=d;if($('progress4B'))$('progress4B').textContent=L('下载中 · ')+d+'%';break;
-  case 'modelChanged':if(popup==='prefs'&&tab==='ai'&&!customEngine)settings('ai');break;
+  case 'modelChanged':if(popup==='prefs'&&(tab==='catalog'||tab==='ai'&&!customEngine))settings(tab);break;
  }
 }
 window.addEventListener('resize',()=>{if(!browsing())center(false);});
