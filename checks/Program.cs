@@ -9,6 +9,36 @@ using NAudio.CoreAudioApi;
 Console.OutputEncoding=Encoding.UTF8;
 Environment.SetEnvironmentVariable("TL_DATA",Path.Combine(AppContext.BaseDirectory,"TestData"));
 if(args.Contains("--measure"))return await Benchmark.Measure();
+if(args.Contains("--search")){
+    using var deadline=new CancellationTokenSource(100000);
+    int passed=0;
+    var cases=new[]{("Proi Proi","HOYO-MiX和NIDA",238),("Flares of the Blazing Sun","HOYO-MiX",214),
+        ("No Regret","Ronghao Li",320),("Viva La Vida","Coldplay",242),("晴天","周杰倫",269),("紅豆","王菲",259),("WHITE NIGHT","Jake Miller & HOYO-MiX",139)};
+    foreach(var (title,artist,duration) in cases){
+        var song=Song.Make(title,artist,duration,"YouTube Music Desktop","youtube-music-desktop-app");
+        string q=title+" "+artist;
+        int best=0;
+        var watch=Stopwatch.StartNew();
+        await Task.WhenAll(new[]{"网易云音乐","QQ 音乐","LRCLIB"}.Select(async provider=>{
+            try{
+                var hits=await Finder.Find(song,q,provider,deadline.Token);
+                if(hits.Count==0){Console.WriteLine($"{title} | {provider} | empty");return;}
+                var top=hits[0];var c=top.Item;
+                int ms=(int)watch.ElapsedMilliseconds;
+                bool match=Identity.TitleRank(c,song)>0&&Identity.ArtistRank(c,song)>0&&Identity.Score(c,song)>=0;
+                Sheet? sheet=match?await Finder.Load(top,duration,true,deadline.Token):null;
+                int count=sheet?.Lines.Count??0;
+                var view=sheet==null?null:LyricPolicy.View(sheet);
+                int zh=view?.Lines.Count(l=>l.Zh!="")??0;
+                if(count>=8)Interlocked.Increment(ref best);
+                Console.WriteLine($"{title} | {provider} {hits.Count} | {c.Name} / {c.Artist} ({c.Duration:F0}s) | {ms}ms | {zh}/{count} zh | simplified={view?.SingleChinese} block={view!=null&&LyricPolicy.Block(view,new())}");
+            }catch(Exception e){Console.WriteLine($"{title} | {provider} | {e.GetType().Name}");}
+        }));
+        if(best>0)passed++;
+    }
+    Console.WriteLine($"First verified hit with lyrics on at least one source: {passed}/{cases.Length}");
+    return cases.Length-passed;
+}
 if(args.Contains("--catalog")){
     using var deadline=new CancellationTokenSource(150000);
     int matched=0;
@@ -143,6 +173,60 @@ var viva=Song.Make("Viva La Vida","Coldplay",242,"Chrome","Chrome");
 var demo=new Choice("Testing","Rain","",90,"网易云音乐",true,false);
 var merged=ChineseLyrics.Join("[00:00.00]作词 : A\n[00:02.30]One\n[00:04.30]Two\n[00:06.15]Three","[00:02.29]一\n[00:06.15]三",demo,90);
 Check(merged.Lines.Count==3&&merged.Lines[0].Zh=="一"&&merged.Lines[1].Zh==""&&merged.Lines[2].Zh=="三","按时间对齐，缺行不串位，去除词曲署名");
+Check(Shell.ReadAnchor(System.Text.Json.JsonSerializer.SerializeToElement(new{anchor=(int?)null}))==null&&
+      Shell.ReadAnchor(System.Text.Json.JsonSerializer.SerializeToElement(new{}))==null&&
+      Shell.ReadAnchor(System.Text.Json.JsonSerializer.SerializeToElement(new{anchor=12340}))==12340,
+      "普通歌曲、切歌时空值与 Spotify 试听锚点都可退出面板");
+Check(p.SkipAiWithPlatform&&System.Text.Json.JsonSerializer.Deserialize<Preferences>("{}",Files.Json)!.SkipAiWithPlatform,
+    "原有配置自动启用平台译文保护");
+var trad=Lrc.Parse("[00:01]愛與夢飛過雲層\n[00:04]風聲裡請記住這首歌\n[00:05]Oh-oh-oh\n[00:08]燈火與歸途",20,"本地导入");
+var simpl=LyricPolicy.View(trad);
+Check(simpl.SingleChinese&&simpl.Lines[0].Text=="爱与梦飞过云层"&&trad.Lines[0].Text=="愛與夢飛過雲層"&&
+      simpl.Lines.All(l=>l.Zh=="")&&simpl.Lines.Select(l=>l.Time).SequenceEqual(trad.Lines.Select(l=>l.Time)),
+      "繁体歌单语显示，保留时间轴和原始手动歌词");
+Check(!LyricPolicy.Traditional(Lrc.Parse("雨の聲が聞こえる\n風と鳥\n夜空",30,"手动输入"))&&
+    !LyricPolicy.Traditional(Lrc.Parse("演唱：陳奕迅\nNo more dreams\nAll is quiet",30,"手动输入"))&&
+    !LyricPolicy.Traditional(Lrc.Parse("我愛你\nYou are here\n新的世界\nHold me again",30,"手动输入"))&&
+    !LyricPolicy.Traditional(Lrc.Parse("我只爱你\n明天见",30,"手动输入")),
+    "排除日文、繁体署名、外语混唱和普通简体");
+Check(LyricPolicy.Simplify("以後 怎麽 什麼")=="以后 怎么 什么","实际曲目里容易漏转的后与么");
+var twice=Lrc.Parse("[00:03]燈火\n[00:03]灯火\n[00:08]記憶",20,"本地导入");
+Check(LyricPolicy.View(twice).Lines[0].Text=="灯火"&&LyricPolicy.View(twice).Lines.Count==2,"同一时间的简繁歌词不重复");
+var tradView=ReadyLyrics.From(italian,p with{SmartSkip=false,Script="繁體中文",Engine="remote"},trad);
+Check(tradView is {Item.SingleChinese:true,NeedAi:false,Patch.Count:0}&&!ChineseLyrics.Needs(trad,p with{SmartSkip=false}),
+    "只对本曲改用简体单语，不调用网络或补译");
+var vocalGap=merged with{Lines=[..merged.Lines,new(7,"La la la"),new(8,"Whoa-oh")]};
+Files.Set(Translator.CacheId(artificial,p),new Dictionary<string,string>{{"Two","旧的缓存"}});
+var protect=ReadyLyrics.From(artificial,p,vocalGap);
+Check(protect is {Ready:2,NeedAi:false,Patch.Count:2}&&!protect.Patch.ContainsKey(1)&&!protect.Patch.ContainsKey(3),
+    "快读和预加载忽略旧 AI 缓存及哼唱填补");
+Files.Set("manual/"+artificial.Key,vocalGap);
+Check(ReadyLyrics.Replay(artificial,p) is {Patch.Count:2,NeedAi:false},"手动固定后重播仍遵守平台保护");
+Files.Drop("manual/"+artificial.Key);Translator.Forget(artificial,p);
+Check(!LyricPolicy.HasPlatform(new([new(1,"Love")],"QQ 音乐",Credit:"QQ 音乐"))&&
+      !LyricPolicy.HasPlatform(new([new(1,"Love","翻译：小林")],"网易云音乐"))&&
+      !LyricPolicy.HasPlatform(new([new(1,"Hello","你好")],"本地导入"))&&
+      LyricPolicy.HasPlatform(new([new(1,"Hello","你好","QQ 音乐")],"LRCLIB")),
+      "需要实际平台译文，排除空来源、署名和本地译文");
+var soundtrack=Song.Make("指紋（《軒轅劍》插曲）","胡歌",239,"YouTube Music Desktop","");
+Check(soundtrack.Title=="指紋"&&soundtrack.Artist=="胡歌"&&
+      Song.Make("胡歌《指紋》","官方频道",239,"","").Title=="指紋"&&
+      Meta.Clean("歌名 (Live)")=="歌名 (Live)","电影和电视剧名不替换曲名，保留原来的书名号和现场版处理");
+var wedding=Song.Make("No Regret","Ronghao Li",320,"YouTube Music Desktop","");
+var original=new Choice("不遺憾","李榮浩","",320,"LRCLIB",true,false);
+Check(Finder.Terms(wedding,"No Regret Ronghao Li")[0]=="不遗憾 李荣浩"&&Identity.Score(original,wedding)>0&&
+      Identity.Score(original with{Duration=201},wedding)<0&&Identity.Score(original with{Artist="别人"},wedding)<0&&
+      Identity.LocalQuery(wedding with{Artist="Kumi Koda"})==null,"同名外语歌不能套用其他歌手的中文别名，排除电影短版");
+var peek=Lrc.Parse("[00:00.00]不遗憾 - 李荣浩\n[00:02.30]贝斯：测试\n[00:07.00]第一行\n[00:11.00]第二行",320,"LRCLIB",true);
+Check(Finder.Preview(peek,original).First().Text=="第一行"&&peek.Lines.Count==4,"三行预览跳过曲名和演奏者，正式歌词保持不变");
+var aliasSong=Song.Make("晴天","周杰倫",269,"","");var sunny=new Choice("晴天","周杰伦","",269,"QQ 音乐",true,false);
+Check(Finder.Relevant(sunny,aliasSong,"晴天 周杰倫")&&!Finder.Relevant(sunny with{Name="别的歌",Artist="别人"},aliasSong,"晴天 周杰倫")&&
+      Finder.Rank(sunny,aliasSong,"晴天")>Finder.Rank(sunny with{Name="晴天 (Live)"},aliasSong,"晴天"),
+      "手动搜索查简繁、降权现场版、排除仅时长相近的无关曲目");
+Check(Finder.Rank(sunny,aliasSong,"红豆 王菲")<Finder.Rank(sunny with{Name="紅豆",Artist="王菲"},aliasSong,"红豆 王菲"),
+      "用户主动输入优先于当前曲目信息");
+Check(Finder.Terms(Song.Make("Proi Proi","HOYO-MiX和NIDA",238,"",""),"Proi Proi HOYO-MiX和NIDA").SequenceEqual(new[]{"Proi Proi HOYO-MiX","Proi Proi"}),
+      "合并艺人名与标题回退");
 var repeated=ChineseLyrics.Join("[00:01]作词 Lyricist：A\n[00:02]Stars above\n[00:05]Stars above\n[00:08]制作人 Producer : B",
     "[00:02]繁星",demo,90);
 Check(repeated.Lines.Count==2&&repeated.Lines[1].Zh=="繁星","双语制作名单过滤及副歌缺行补齐");
@@ -256,6 +340,9 @@ var choices=await Lyrics.Search("暗恋航空 官恩娜",true,ct);var back=await
 }catch(Exception e){Check(false,e.ToString());}
 try{
 using var ai=new Translator();
+Dictionary<int,string> protectedRows=[];int protectCount=-1;
+await ai.Run(artificial,vocalGap,p with{Engine="remote",Endpoint="invalid"},()=>0,(patch,done,total)=>{protectedRows=patch;protectCount=total;},ct);
+Check(protectCount==0&&protectedRows.Count==2&&!protectedRows.ContainsKey(1),"部分译文阻止远程请求、离线补译和语气词直译");
 var originalTranslation=new Dictionary<int,string>();int sent=0;
 await ai.Run(italian,orig!,p with{KeepCache=false},()=>0,(patch,done,total)=>{foreach(var(i,t) in patch)originalTranslation[i]=t;sent=total;},ct);
 Check(sent==2&&originalTranslation.Count==2&&originalTranslation.Values.All(t=>t.Any(c=>c>=0x3400&&c<=0x9fff)),"无平台译文的两行原词由本地 AI 自动翻译");
@@ -265,15 +352,17 @@ var completed=new Dictionary<int,string>();int rawCount=-1;
 await ai.Run(italian,full!,p,()=>0,(patch,done,total)=>{completed=patch;rawCount=total;},ct);
 Check(rawCount==0&&completed[0]=="一"&&completed[1]=="二","完整平台译文优先于 AI 缓存，AI 队列为空");
 Translator.Forget(italian,p);completed.Clear();
-await ai.Run(italian,merged,p,()=>0,(patch,done,total)=>{foreach(var (i,t) in patch)completed[i]=t;rawCount=total;},ct);
+await ai.Run(italian,merged,p with{SkipAiWithPlatform=false},()=>0,(patch,done,total)=>{foreach(var (i,t) in patch)completed[i]=t;rawCount=total;},ct);
 Check(rawCount==1&&completed[0]=="一"&&completed[1].Length>0&&completed[2]=="三","实机 AI 仅补译平台缺少的行");
 if(fromQQ!=null){
     Translator.Forget(viva,p);completed.Clear();
+    await ai.Run(viva,fromQQ,p,()=>0,(patch,done,total)=>{protectedRows=patch;protectCount=total;},ct);
+    Check(protectCount==0&&protectedRows.Count==fromQQ.Lines.Count(l=>l.Zh!=""),"真实 QQ 音乐缺行保持留白");
     var keep=fromQQ.Lines.Select((l,i)=>(l,i)).Where(x=>x.l.Zh!="").ToArray();
     var missing=fromQQ.Lines.Select((l,i)=>(l,i)).Where(x=>x.l.Zh==""&&!Translator.Skip(x.l.Text,p)).ToArray();
     var incomplete=missing.Where(x=>Translator.Vocal(x.l.Text)==null).Select(x=>x.l.Text).Distinct().Count();
     var vocals=missing.Where(x=>Translator.Vocal(x.l.Text)!=null).ToArray();
-    await ai.Run(viva,fromQQ,p,()=>0,(patch,done,total)=>{foreach(var(i,t) in patch)completed[i]=t;rawCount=total;},ct);
+    await ai.Run(viva,fromQQ,p with{SkipAiWithPlatform=false},()=>0,(patch,done,total)=>{foreach(var(i,t) in patch)completed[i]=t;rawCount=total;},ct);
     Check(vocals.All(x=>completed[x.i]==Translator.Vocal(x.l.Text)),"平台缺失的哼唱行逐行核对 "+vocals.Length);
     Check(keep.All(x=>completed[x.i]==Meta.Han(x.l.Zh))&&rawCount==incomplete&&fromQQ.Lines.Select((l,i)=>(l,i)).All(x=>Translator.Skip(x.l.Text,p)||completed.GetValueOrDefault(x.i,"").Length>0),$"QQ 真实译文保留 {keep.Length} 行，AI 补译 {rawCount} 个不同句子，最终 {completed.Count}/{fromQQ.Lines.Count}");
 }
