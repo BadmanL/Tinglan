@@ -65,7 +65,7 @@ sealed partial class Shell
                 if(!quitting&&installer==request){modelPercent=value;Post("download",value);}
             });
             await Task.Run(()=>ModelPack.Install(progress,request.Token,speech:speech));
-            if(!quitting)Toast(speech?"听写模型已校验，可在翻译设置中启用":"4B 模型已校验，可在翻译设置中启用");
+            if(!quitting)Toast(speech?"听写模型已校验，可在来源与缓存中启用":"4B 模型已校验，可在翻译设置中启用");
         }catch(Exception e){
             if(quitting)return;
             if(request.IsCancellationRequested)Toast("下载已取消");
