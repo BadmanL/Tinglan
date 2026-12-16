@@ -9,6 +9,18 @@ $licenses=Join-Path $assets 'licenses'
 $native=Join-Path $assets 'runtimes\win-x64'
 New-Item -ItemType Directory -Force $assets,$licenses,$native | Out-Null
 if(!(Test-Path 'llama/llama-server.exe')){throw 'Run download.ps1 first'}
+# The adjacent CPU variants share most of their code. Compress all backends as one stream.
+$engine=Get-ChildItem 'llama/*' -File -Include 'ggml*.dll','llama.dll','llama-server-impl.dll','llama-common.dll','llama-server.exe','libomp.dll','mtmd.dll' | Sort-Object Name
+$index=foreach($item in $engine){"$($item.Name) $($item.Length) $((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash)"}
+if(!(Test-Path engine.br) -or !(Test-Path engine-index.txt) -or (Compare-Object $index (Get-Content engine-index.txt))){
+ $br=[IO.Compression.BrotliStream]::new([IO.File]::Create((Join-Path $PSScriptRoot 'engine.br.tmp')),[IO.Compression.CompressionLevel]::SmallestSize)
+ try{foreach($item in $engine){
+     $file=$item.OpenRead()
+     try{$file.CopyTo($br)}finally{$file.Dispose()}
+ }}finally{$br.Dispose()}
+ [IO.File]::Move((Join-Path $PSScriptRoot 'engine.br.tmp'),(Join-Path $PSScriptRoot 'engine.br'),$true)
+ Set-Content -LiteralPath engine-index.txt -Value $index -Encoding Ascii
+}
 dotnet publish src/Tinglan.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PackEngine=true -p:ContinuousIntegrationBuild=true -p:SatelliteResourceLanguages="en%3Bzh-Hans%3Bzh-Hant" -o portable
 if($LASTEXITCODE -ne 0){throw 'Publish failed'}
 Copy-Item 'portable/Tinglan.exe' -Destination (Join-Path $Destination 'Tinglan.exe') -Force

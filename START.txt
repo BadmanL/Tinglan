@@ -1,8 +1,9 @@
-听澜 1.3  /  Tinglan 1.3
+听澜 1.4  /  Tinglan 1.4
 
 1. 右键下载的 ZIP，选「全部解压」。
 2. 打开解压出来的文件夹，双击 Tinglan.exe。请把「音源引擎」留在旁边。
-3. 在 YouTube Music 桌面版或 Chrome 放歌，或点听澜上方的地球图标。
+3. 在 YouTube Music 或 Spotify 放歌。跟错播放器时，点齿轮 → 通用 → 播放来源。
+   Spotify 网页版请暂停其他标签页的音频。试听时，点击正在唱的那行来同步。
 
 按 M 预览下一句，Esc 返回。按 Q 看列表，B 切换双语与原文，Ctrl + F 搜索或导入歌词。
 点右上角齿轮 → 通用，可以选语言或关闭下一句预览。
@@ -12,7 +13,8 @@
 
 1. Right-click the ZIP and choose Extract All.
 2. Open the extracted folder and double-click Tinglan.exe. Keep the 音源引擎 folder next to it.
-3. Play music on YouTube Music Desktop or Chrome, or click the globe in Tinglan.
+3. Play a song on YouTube Music or Spotify. Choose a player under Settings → General.
+   For Spotify Web, pause other tabs. Click the line you hear to sync a short preview.
 
 M opens mini lyrics with the next line. Esc returns. Q opens the queue. B changes lyrics mode.
 Ctrl + F finds or imports lyrics. Settings → General lets you change the language and preview.
