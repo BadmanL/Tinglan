@@ -9,6 +9,28 @@ using NAudio.CoreAudioApi;
 Console.OutputEncoding=Encoding.UTF8;
 Environment.SetEnvironmentVariable("TL_DATA",Path.Combine(AppContext.BaseDirectory,"TestData"));
 if(args.Contains("--measure"))return await Benchmark.Measure();
+if(args.Contains("--catalog")){
+    using var deadline=new CancellationTokenSource(150000);
+    int matched=0;
+    var examples=new (string title,string artist,double length)[]{
+        ("Proi Proi","HOYO-MiX和NIDA",238),
+        ("Flares of the Blazing Sun","HOYO-MiX",214),
+        ("Beyond This Station","HOYO-MiX",229),
+        ("If I Can Stop One Heart From Breaking","HOYO-MiX",202),
+        ("Wildfire","HOYO-MiX",218),
+        ("WHITE NIGHT","Jake Miller & HOYO-MiX",139),
+        ("Sway to My Beat in Cosmos","HOYO-MiX",165)};
+    foreach(var (title,artist,duration) in examples){
+        var watch=Stopwatch.StartNew();
+        var song=Song.Make(title,artist,duration,"YouTube Music Desktop","youtube-music-desktop-app");
+        var sheet=await ChineseLyrics.Match(song,new(){KeepCache=false},null,false,deadline.Token);
+        int lines=sheet?.Lines.Count(l=>l.Zh!="")??0;
+        if(lines>=20)matched++;
+        Console.WriteLine($"{title} | {sheet?.Info} | {sheet?.Credit} | {lines}/{sheet?.Lines.Count??0} | {watch.Elapsed.TotalMilliseconds:F0} ms");
+    }
+    Console.WriteLine($"With at least 20 translated lines: {matched}/{examples.Length}");
+    return examples.Length-matched;
+}
 int count=0,failed=0;
 void Check(bool ok,string msg){Console.WriteLine($"{(ok?"PASS":"FAIL")} {msg}");if(!ok)failed++;count++;}
 var sw=Stopwatch.StartNew();
@@ -25,6 +47,34 @@ Check(Lrc.Parse("歌词1\n歌词2",120,"plain").Lines[1].Time>50&&Lrc.Parse("foo
 var sample=Song.Make("官恩娜 Ella Koon - 暗戀航空 [歌詞同步/粵拼字幕][Jyutping Lyrics]","频道",221,"desktop","youtube-music-desktop-app");
 Check(Meta.Han(sample.Title)=="暗恋航空"&&sample.Artist=="官恩娜 Ella Koon","视频标题、繁体及歌手清理");
 Check(Lyrics.Score(new("暗恋航空","官恩娜","",221,"1",true,false),sample)>100&&Lyrics.Score(new("暗恋航空","别人","",230,"1",true,false),sample)<0,"歌词候选校验");
+var spotify=Song.Make("Ex Nihilo","HOYO-MiX, MIREI",217,"Spotify","SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify");
+var hoyo=Song.Make("Ex Nihilo","HOYO-MiX和MIREI",217,"YouTube Music Desktop","youtube-music-desktop-app");
+var bilingual=new Choice("无中生有 Ex Nihilo","HOYO-MiX, 當山みれい","",217,"网易云音乐",false,false,null,111);
+Check(ChineseLyrics.Accept(bilingual,hoyo)&&ChineseLyrics.Accept(bilingual,spotify)&&
+    ChineseLyrics.Key(spotify,true)==ChineseLyrics.Key(hoyo,true),"播放器的不同分隔符和艺名复用同一首歌的已核对译文");
+Check(!ChineseLyrics.Accept(bilingual with{Name="无中生有 Ex Nihilo (和声伴奏)"},hoyo)&&
+    !ChineseLyrics.Accept(bilingual with{Name="Ex Nihilo (Live)"},hoyo)&&
+    !ChineseLyrics.Accept(bilingual with{Name="Ex Nihilo remix"},hoyo),"拒绝同秒数伴奏、现场版和混音");
+Check(ChineseLyrics.Accept(bilingual with{Name="无中生有",Aliases=["Ex Nihilo"]},hoyo)&&
+    ChineseLyrics.Accept(bilingual with{Name="无中生有",Album="作品 - 无中生有 Ex Nihilo"},hoyo)&&
+    !ChineseLyrics.Accept(bilingual with{Name="另一首歌",Album="作品 - 无中生有 Ex Nihilo"},hoyo),"专辑双语标题必须与曲名配对，支持服务端别名");
+var jake=Song.Make("WHITE NIGHT","Jake Miller & HOYO-MiX",139,"Spotify","Spotify.exe");
+var white=bilingual with{Name="WHITE NIGHT (不眠之夜)",Duration=139,Artist="Jake Miller, HOYO-MiX"};
+var otherVoice=white with{Artist="JOO YOUNG, HOYO-MiX",NetId=112,Duration=138};
+Check(ChineseLyrics.Accept(white,jake)&&!ChineseLyrics.Accept(otherVoice,jake)&&
+    ChineseLyrics.Ambiguous(white,[white,otherVoice],jake with{Artist="HOYO-MiX"}),"语言版本相近时核对歌手，无法消歧则继续核对原词");
+Check(Media.Matches("auto",spotify.Id)&&Media.Matches("spotify","Spotify.exe")&&Media.Matches("spotify","Spotify")&&
+    !Media.Matches("desktop",spotify.Id)&&!Media.Matches("spotify","FloatSpotify.Next.exe")&&
+    Media.Matches("spotify-web","Chrome")&&!Media.Matches("spotify-web",MusicWeb.SourceId),"Spotify 桌面版、商店版、外部浏览器来源隔离");
+Check(spotify.Spotify&&!spotify.Desktop&&Track.Local(spotify).OpenUrl(true).StartsWith("https://open.spotify.com/search/")&&
+    Track.Local(spotify).Key!=Track.Local(hoyo).Key&&Song.Make("Song - Remix","Artist",200,"Spotify","Spotify.exe").Title=="Song - Remix","Spotify 版本名、本地收藏与搜索去向");
+Check(!Translator.IsTranslation("Don't go.","请离开。")&&!Translator.IsTranslation("Test","当然，以下是中文译文")&&
+      Translator.Vocal("Oh~oh~")== "哦哦"&&Translator.Vocal("Ba ee ya~")=="吧咿呀","否定、提示泄漏与非语义哼唱");
+var preview14=Song.Make("Ex Nihilo - HOYO-MiX, MIREI | Spotify","",28.24,"Chrome","Chrome");
+Check(preview14.Preview&&preview14.Spotify&&preview14.Title=="Ex Nihilo"&&preview14.Artist=="HOYO-MiX, MIREI"&&
+      !spotify.Preview&&!Song.Make("Short song","Artist",26,"Spotify","Spotify").Preview,"Spotify 试听标题与短曲区分，试听时长不当作原曲时长");
+Check(!Listener.Audible(new float[96000])&&!Listener.Audible([float.NaN])&&Listener.Audible(Enumerable.Repeat(.0003f,1600).ToArray())&&
+    Listener.Clock([new(1.5,"test")],20,1.5)[0].Time==22.25,"听写静音与无效信号过滤、轻声和倍速时间");
 var now=DateTimeOffset.UtcNow;
 Check(Media.Project(23,180,now.AddSeconds(-12),false,1,now)==23,"暂停时不漂移");
 Check(Media.Project(10,180,now.AddSeconds(-4),true,1.5,now)==16&&Media.Project(1,180,now,true,1,now)==1,"倍速、回退及进度外推");
@@ -66,10 +116,20 @@ try{
 }catch(InvalidDataException){
     Check(!File.Exists(Translator.ProPath+".part")&&!Translator.ProInstalled,"不完整的 4B 下载不会启用且临时文件已清除");
 }
+try{
+    await ModelPack.Install(new Progress<int>(),ct,new BrokenModel(),true);
+    Check(false,"不应接收损坏的听写模型");
+}catch(InvalidDataException){
+    Check(!File.Exists(ModelPack.SpeechPath+".part")&&!ModelPack.HasSpeech,"不完整的听写模型不会生效，移除临时文件");
+}
 var viva=Song.Make("Viva La Vida","Coldplay",242,"Chrome","Chrome");
 var demo=new Choice("Testing","Rain","",90,"网易云音乐",true,false);
 var merged=ChineseLyrics.Join("[00:00.00]作词 : A\n[00:02.30]One\n[00:04.30]Two\n[00:06.15]Three","[00:02.29]一\n[00:06.15]三",demo,90);
 Check(merged.Lines.Count==3&&merged.Lines[0].Zh=="一"&&merged.Lines[1].Zh==""&&merged.Lines[2].Zh=="三","按时间对齐，缺行不串位，去除词曲署名");
+var repeated=ChineseLyrics.Join("[00:01]作词 Lyricist：A\n[00:02]Stars above\n[00:05]Stars above\n[00:08]制作人 Producer : B",
+    "[00:02]繁星",demo,90);
+Check(repeated.Lines.Count==2&&repeated.Lines[1].Zh=="繁星","双语制作名单过滤及副歌缺行补齐");
+Check(!ChineseLyrics.ConfirmWords(words,foreign with{Lines=foreign.Lines.AsEnumerable().Reverse().ToList()}),"相同原句顺序错乱时不认定为同版本");
 var manual=new Sheet([new(1.7,"One","保留"),new(2.4,"Two"),new(4.7,"Three!")],"导入");
 var mixed=ChineseLyrics.Transfer(manual,merged);
 Check(mixed.Lines[0].Zh=="保留"&&mixed.Lines[2].Zh=="三"&&mixed.Lines[2].Time==4.7,"保留导入歌词的中文和时间轴");
@@ -200,6 +260,10 @@ if(fromQQ!=null){
     Check(vocals.All(x=>completed[x.i]==Translator.Vocal(x.l.Text)),"平台缺失的哼唱行逐行核对 "+vocals.Length);
     Check(keep.All(x=>completed[x.i]==Meta.Han(x.l.Zh))&&rawCount==incomplete&&fromQQ.Lines.Select((l,i)=>(l,i)).All(x=>Translator.Skip(x.l.Text,p)||completed.GetValueOrDefault(x.i,"").Length>0),$"QQ 真实译文保留 {keep.Length} 行，AI 补译 {rawCount} 个不同句子，最终 {completed.Count}/{fromQQ.Lines.Count}");
 }
+var memory14=new Dictionary<string,string>{{"Still here","我还在"}};
+var liveSheet=new Sheet([new(1,"Still here"),new(7,"Still here")],"AI 听写");
+await ai.Run(artificial,liveSheet,p,()=>8,(patch,done,total)=>{completed=patch;rawCount=total;},ct,memory14);
+Check(rawCount==0&&completed.Count==2&&!File.Exists(Files.PathFor(Translator.CacheId(artificial,p))),"听写译文同曲内存复用，不写入磁盘");
 var begin=sw.Elapsed;
 var values=await ai.Batch(["Rain taps on the window.","明日は晴れるかな。","La luna è sopra il mare.","오늘도 너를 기다려."],p,ct);
 Check(values.Length==4&&values.All(x=>x.Any(c=>c>=0x3400&&c<=0x9fff)&&!x.Any(char.IsControl)&&!x.Contains('�')),$"本地 AI 英日意韩 → 简中 {string.Join(" / ",values)} · {(sw.Elapsed-begin).TotalSeconds:F2}s");
@@ -222,6 +286,11 @@ using var wave=new WaveFileReader(Path.Combine(Environment.GetEnvironmentVariabl
 var buf=new float[16000*6];provider.Read(buf.AsSpan());
 var speech=await Listener.Decode(processor,buf,0,ct);var str=string.Join(' ',speech.Select(x=>x.Text));
 Check(str.Contains("music",StringComparison.OrdinalIgnoreCase),"Whisper 英语合成语音听写 "+str);
+await using(var retry=Listener.Build(factory,"en",true)){
+    var low=buf.Select(n=>n*.03f).ToArray();Listener.VoiceBand(low);
+    var alt=await Listener.Decode(retry,low,0,ct);
+    Check(alt.Count!=0&&low.Max(x=>Math.Abs(x))<=1,"轻声二次识别、截止低频与幅度限制");
+}
 Check((await Listener.Decode(processor,new float[96000],0,ct)).Count==0,"静音不生成歌词");
 }catch(Exception e){Check(false,e.ToString());}
 if(args.Contains("--loopback")){
