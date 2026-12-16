@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>听澜</title>
+<style>/*style*/</style>
+</head>
+<body class="idle">
+<div class="atmos"><img id="blur" alt=""><div></div></div>
+<header class="drag">
+ <div class="brand"><svg viewBox="0 0 38 32"><g fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"><path d="M4 13v7m7-13v19m7-22v16m7-9v13m7-11v5"/></g></svg>听澜</div>
+ <i class="divider"></i>
+ <button id="source" data-do="settings" title="选择播放来源"><i class="yt"></i><span id="appName">YouTube Music</span><i data-icon="down"></i></button>
+ <div class="grow"></div>
+ <button class="tool" id="idleQueue" data-do="toggleQueue" title="播放列表 (Q)"><i data-icon="queue"></i>播放列表</button>
+ <button class="tool" data-do="insideWeb" data-icon="globe" title="打开 YouTube Music 内置网页" aria-label="打开 YouTube Music 内置网页"></button>
+ <button class="tool" data-do="mini" data-icon="mini" title="迷你歌词 (M)"></button>
+ <button class="tool" id="pin" data-do="pin" data-icon="pin" title="窗口置顶 (T)"></button>
+ <button class="tool" data-do="settings" data-icon="gear" title="设置 (Ctrl + ,)"></button>
+ <i class="divider"></i>
+ <button class="tool win" data-do="minimize" data-icon="min" title="最小化"></button>
+ <button class="tool win" data-do="expand" data-icon="max" id="expand" title="最大化"></button>
+ <button class="tool win close" data-do="close" data-icon="close" title="关闭"></button>
+</header>
+<main>
+ <section class="player">
+  <div class="art"><div class="record"><div class="disc"></div></div><img id="cover" alt="专辑封面" hidden></div>
+  <div class="info"><h1 id="title">等待播放</h1><p id="artist">YouTube Music</p></div>
+  <div class="scrub">
+    <input id="seek" type="range" min="0" max="1000" step="0.1" value="0" aria-label="播放进度">
+    <div><time id="elapsed">0:00</time><button id="upNext" data-do="showCurrentQueue" hidden></button><time id="duration">0:00</time></div>
+  </div>
+  <div class="transport">
+    <button class="tool wing heart" id="love" data-do="love" data-icon="heart" title="加入本地喜欢"></button>
+    <button class="tool skip" data-do="prev" data-icon="prev" title="上一首 (←)"></button>
+    <button class="play" data-do="play" data-icon="play" title="播放 / 暂停 (空格)"></button>
+    <button class="tool skip" data-do="next" data-icon="next" title="下一首 (→)"></button>
+    <button class="tool wing" id="queueToggle" data-do="toggleQueue" data-icon="queue" title="播放列表 (Q)" aria-controls="queuePane" aria-expanded="false"></button>
+  </div>
+ </section>
+ <section class="right">
+  <div id="viewport" tabindex="0" role="region" aria-label="歌词">
+   <div id="lines"></div>
+   <div id="empty"></div>
+  </div>
+  <button id="back" data-do="follow" hidden><i data-icon="follow"></i>回到当前</button>
+  <section id="queuePane" hidden aria-label="播放列表">
+    <div class="qHead">
+      <h2>播放列表</h2><span id="qSummary"></span><span class="grow"></span>
+      <button class="tool" data-do="findTrack" id="qFind" data-icon="search" title="在列表中搜索 (Ctrl + F)"></button>
+      <button class="tool" data-do="locate" id="locate" data-icon="follow" title="定位当前播放"></button>
+      <button class="tool" data-do="toggleQueue" data-icon="close" title="返回歌词 (Esc)"></button>
+    </div>
+    <div class="qTabs" role="group" aria-label="选择列表">
+      <button data-queue="queue">当前队列</button><button data-queue="recent">最近播放</button><button data-queue="likes">本地喜欢</button><button data-queue="cloud">我的歌单</button>
+      <div class="grow"></div><button id="qPrefs" data-do="listPrefs" title="播放列表设置" data-icon="settings"></button>
+    </div>
+    <div id="qSearch" hidden><i data-icon="search"></i><input id="qQuery" type="text" maxlength="160" placeholder="搜索歌名或歌手" aria-label="搜索歌名或歌手"><button class="tool" data-do="hideFind" data-icon="close" title="结束搜索"></button></div>
+    <div id="qList" role="list" aria-label="曲目"></div>
+    <div class="qFoot" id="qFoot"></div>
+  </section>
+ </section>
+</main>
+<footer>
+ <div id="status">
+   <button id="match" data-do="library" title="歌词来源与匹配"></button>
+   <button id="engine" data-do="ai" title="翻译设置"></button>
+ </div>
+ <div class="grow"></div>
+ <div class="seg" id="layout" title="切换显示模式 (B)">
+   <button data-layout="both">双语</button><button data-layout="original">原文</button><button data-layout="zh">中文</button>
+ </div>
+ <i class="divider"></i>
+ <button class="tool" data-do="sync" id="sync" title="调整歌词时间 ([ / ])"><i data-icon="clock"></i><span id="shift"></span></button>
+ <button class="tool" data-do="library" data-icon="search" title="搜索或导入歌词 (Ctrl + F)"></button>
+ <button class="tool" data-do="text" data-icon="text" title="歌词显示"></button>
+</footer>
+<div id="small" class="drag">
+ <div id="miniArt" class="art"><div class="record"><div class="disc"></div></div><img id="miniCover" hidden alt=""></div>
+ <div class="miniText"><small id="miniTitle"></small><b id="miniLine"></b><span id="miniZh"></span>
+  <div id="miniNext" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4q0 2 2 2h7m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="miniNextLine"></em></div>
+ </div>
+ <div class="miniBtns">
+   <button class="tool" data-do="mini" data-icon="restore" title="还原 (M)"></button>
+   <button class="tool" data-do="close" data-icon="close" title="关闭"></button>
+   <button class="tool" data-do="play" data-icon="play" title="播放 / 暂停"></button>
+   <button class="tool" data-do="next" data-icon="next" title="下一首"></button>
+ </div>
+</div>
+<aside id="veil" hidden>
+ <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="dialogHead drag"><h2 id="modalTitle"></h2><button class="tool" data-do="dismiss" data-icon="close" title="关闭 (Esc)"></button></div>
+  <div id="dialogBody"></div>
+ </section>
+</aside>
+<div id="toast" role="status"></div>
+<script>/*script*/</script>
+</body></html>
