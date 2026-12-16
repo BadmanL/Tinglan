@@ -1,0 +1,22 @@
+听澜 1.3  /  Tinglan 1.3
+
+1. 右键下载的 ZIP，选「全部解压」。
+2. 打开解压出来的文件夹，双击 Tinglan.exe。请把「音源引擎」留在旁边。
+3. 在 YouTube Music 桌面版或 Chrome 放歌，或点听澜上方的地球图标。
+
+按 M 预览下一句，Esc 返回。按 Q 看列表，B 切换双语与原文，Ctrl + F 搜索或导入歌词。
+点右上角齿轮 → 通用，可以选语言或关闭下一句预览。
+中文系统默认中文，其他系统默认英文。歌词仍翻译为中文。
+歌曲匹配需要联网。翻译和听写默认在电脑上完成，偶尔会漏词或翻错。
+只从本项目的 GitHub 发布页下载。此版本未使用商业证书签名。
+
+1. Right-click the ZIP and choose Extract All.
+2. Open the extracted folder and double-click Tinglan.exe. Keep the 音源引擎 folder next to it.
+3. Play music on YouTube Music Desktop or Chrome, or click the globe in Tinglan.
+
+M opens mini lyrics with the next line. Esc returns. Q opens the queue. B changes lyrics mode.
+Ctrl + F finds or imports lyrics. Settings → General lets you change the language and preview.
+Song lookup needs internet. Chinese translation and transcription run locally by default and may be inaccurate.
+This build is unsigned. Download only from the project release page.
+
+https://github.com/BadmanL/Tinglan/releases
