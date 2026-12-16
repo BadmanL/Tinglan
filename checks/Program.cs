@@ -40,6 +40,8 @@ var oldFrame=new Frame(italian,152.79,true,1,true,true,true,true);
 var newFrame=oldFrame with{Song=sample,Position=153.1};
 Check(Shell.OldTimeline(oldFrame,newFrame,125)&&!Shell.OldTimeline(oldFrame,newFrame,1400)&&
       !Shell.OldTimeline(oldFrame,newFrame with{Position=.2},125)&&!Shell.OldTimeline(oldFrame,oldFrame,125),"切歌只滤掉同一播放器上一首残留的时间");
+Check(!Translator.IsTranslation("Sing it","抱歉，我无法翻译这句歌词。")&&!Translator.IsTranslation("Tomorrow","請提供更多上下文")&&
+      !Translator.IsTranslation("A word","我将这句话翻译为一个词")&&!Translator.IsTranslation("Look","我以简体中文翻译用户发来的句子。")&&Translator.IsTranslation("Time","我不能忘记昨天"),"拦截模型解释、拒答和指令回显，保留真实歌词");
 Check(!Translator.IsTranslation("明日は雨","明日は雨")&&!Translator.IsTranslation("Hello","Hello")&&
       !Translator.IsTranslation("바다","大海 바다")&&Translator.IsTranslation("明日は雨","明天会下雨"),"检测回显和残留原文");
 Check(Media.Browser("tinglan.web")=="内置网页"&&Listener.Pid("tinglan.web")==Environment.ProcessId,"内置网页来源和听写进程");
