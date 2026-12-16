@@ -3,10 +3,9 @@
 body{margin:0;background:var(--base);height:100vh;display:grid;grid-template-rows:66px 1fr 76px;overflow:hidden;-webkit-font-smoothing:antialiased}
 html.light{color-scheme:light;--base:#f3f2ef;--fg:#201f24;--soft:#38373cc2;--dim:#39383d98;--line:#20202a1c;--fill:#24222b0c;--hover:#231f3216;--panel:#fdfdfc;--dot:#bd4d48}
 html.light .atmos,html.dark .atmos{display:none}
-.atmos,.atmos>div,.atmos>img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
+.atmos,.atmos>div,.atmos>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
 .atmos{isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 18% 32%,#45272d,#1b1b24 59%,#12141c)}
-.atmos img{object-fit:cover;filter:blur(100px) saturate(1.38);transform:scale(1.35);opacity:.62}
-.atmos img:not([src]){display:none}
+.atmos canvas{transform:scale(1.35);opacity:.62}
 .atmos>div{background:linear-gradient(112deg,#0b0b112b 14%,#10101673 65%,#0b0b10a8),linear-gradient(0deg,#101015a1,transparent 58%)}
 button,input,textarea,select{font:inherit;color:inherit}
 button{border:none;background:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:background .16s,color .16s,opacity .16s,transform .15s;border-radius:9px;white-space:nowrap;outline-offset:3px}
@@ -18,6 +17,8 @@ svg{display:block;width:20px;height:20px;flex-shrink:0}i{display:inline-flex;fon
 [hidden]{display:none!important}.grow{flex:1}
 header,footer,.brand,.transport,#status,.seg,.dialogHead,.scrub div{display:flex;align-items:center}
 header{padding:0 16px 0 29px;gap:3px}
+#lyricHint{font-size:12px;min-width:0;padding:0 6px;color:var(--soft);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.withQueue #lyricHint{visibility:hidden}
 .brand{font-size:19px;letter-spacing:1px;font-weight:650;gap:9px}
 .brand svg{color:var(--dot);width:30px;height:28px}
 .divider{display:block;height:16px;width:1px;background:var(--line);margin:0 12px}
@@ -63,11 +64,12 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;m
 .play svg{width:48%;height:55%}
 .right{align-self:stretch;min-height:0;position:relative;min-width:0}
 #viewport{position:absolute;inset:0;overflow-y:auto;scrollbar-width:none;outline:0;overflow-anchor:none;mask-image:linear-gradient(transparent,#000 17%,#000 82%,transparent);overscroll-behavior:contain}
-#lines{padding:48vh 0;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
-.line{width:100%;white-space:normal;display:block;position:relative;padding:calc(var(--gap)/2) 2px;border-radius:0;text-align:var(--align,left);font-size:var(--font);line-height:1.32;font-weight:650;letter-spacing:-.02em;color:var(--fg);opacity:.33;overflow-wrap:anywhere;transition:opacity .32s ease,filter .32s ease;cursor:default}
+#lines{contain:layout style;padding:48vh 0;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+.line{width:100%;white-space:normal;display:block;position:relative;padding:calc(var(--gap)/2) 2px;border-radius:0;text-align:var(--align,left);font-size:var(--font);line-height:1.32;font-weight:650;letter-spacing:-.02em;color:var(--fg);opacity:.33;overflow-wrap:anywhere;transition:opacity .32s ease;cursor:default}
 .line.l1{opacity:.62}.line.l2{opacity:.45}
 .line.current{opacity:1}
-.line:hover:not(:disabled){opacity:1;background:transparent}
+.line:not(.current):hover:not(:disabled){opacity:.78;background:transparent}
+.line.current:hover{background:transparent}
 .line.clickable{cursor:pointer}.line:active:not(:disabled){transform:none}
 .line span{display:block;margin-top:6px;line-height:1.5;font-size:var(--sub);font-weight:450;letter-spacing:.01em;color:var(--soft)}
 .line.current span{color:var(--dot)}
@@ -101,6 +103,7 @@ footer{padding:0 28px;gap:5px}
 .idle .scrub,.idle .transport,.idle footer,.idle #artist,.idle h1{visibility:hidden}
 .idle .info,.idle .scrub,.idle .transport{display:none}
 #small{display:none}
+@media(max-height:300px){html:not(.mini) :is(header,main,footer){display:none}}
 .mini body{display:block}
 .mini main,.mini footer,.mini header{display:none}
 .mini #small{height:100%;display:flex;align-items:center;gap:18px;padding:14px 17px}
@@ -196,3 +199,25 @@ kbd{font:13px 'Segoe UI';border-radius:6px;box-shadow:0 2px 0 var(--line);backgr
 @media (max-width:480px){.mini .art{display:none}.mini #small{gap:8px;padding:10px 12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .reduced *{transition:none!important}
+#singleMode{font-size:13px;border-radius:8px;background:var(--fill);padding:7px 14px;color:var(--soft)}
+#dialog.compact:has(.library){width:min(600px,90vw)}
+#query{min-width:0;background:var(--fill);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:13px;color:var(--fg);user-select:text}
+.keywords,.peekHead{display:flex;align-items:center;gap:8px}
+.keywords{margin:10px 0;font-size:12px}
+.keywords button{padding:5px 10px;border:1px solid var(--line);color:var(--soft);border-radius:15px}
+.keywords small{margin-left:auto;font-size:12px;color:var(--soft)}
+#results{max-height:min(34vh,292px);overscroll-behavior:contain}
+.library:has(#peek:not([hidden])) #results{max-height:min(27vh,195px)}
+.result:focus-visible{outline-offset:-2px}
+.result.chosen{background:var(--hover)}
+.result .origin,.result time{font-size:12px;line-height:1.55;text-align:right;flex-shrink:0}
+.result time{min-width:40px;font-variant-numeric:tabular-nums}
+.result .origin em{display:block}
+#peek{background:var(--fill);border:1px solid var(--line);border-radius:12px;margin-top:10px;font-size:13px;padding:10px 14px}
+.peekHead{justify-content:space-between}
+.peekHead b{font-weight:550;font-size:12px;color:var(--soft)}
+.peekHead button{padding:6px 12px;font-size:13px}
+#peek p{display:flex;align-items:baseline;margin:6px 0 2px;gap:10px}
+#peek p time{color:var(--soft);min-width:32px;font-size:12px}
+#peek p span,#peek p em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+#peek p em{color:var(--dot);font-style:normal;font-size:12px}

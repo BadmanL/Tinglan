@@ -8,11 +8,12 @@ document.addEventListener('click',e=>{
  else if(d.do)execute(d.do);
  else if(d.layout){save({layout:d.layout});render();}
  else if(d.shift)send('offset',{ms:shift+(+d.shift)});
- else if(d.pick!=null)send('pick',{index:+d.pick});
+ else if(d.peek!=null)previewResult(+d.peek);
  else if(d.color){save({accent:d.color});all('[data-color]').forEach(x=>x.classList.toggle('on',x===b));}
 });
 document.addEventListener('change',e=>{
  const node=e.target,k=node.dataset.field;
+ if(node.id==='provider')startSearch();
  if(k)save({[k]:node.type==='checkbox'?node.checked:node.type==='range'?+node.value:node.value});
  if(k==='webQueue'){if(prefs.webQueue)execute('webHelp');else settings('queue');}
  if(node.id==='engineList'){
@@ -24,10 +25,22 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const n=e.target;
+ if(n.id==='query'&&!searchDirty){endSearch();clearResults();searchDirty=true;}
  if(n.type==='range'&&n.dataset.field){n.nextElementSibling.textContent=n.value+n.dataset.unit;n.style.setProperty('--pc',100*(n.value-n.min)/(n.max-n.min)+'%');}
 });
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){if(popup)dismiss();else if(mini)send('mini');else if(queueOpen&&!$('qSearch').hidden)closeFind();else if(queueOpen)toggleQueue(false);else follow();e.preventDefault();return;}
+ if(e.isComposing||e.keyCode===229)return;
+ if(popup==='library'){
+  const n=e.target;
+  if((e.key==='ArrowDown'||e.key==='ArrowUp')&&(n.id==='query'||n.dataset.peek!=null)){
+   const a=all('[data-peek]'),i=a.indexOf(n)+(e.key==='ArrowDown'?1:-1);
+   (i<0?$('query'):a[Math.min(i,a.length-1)])?.focus();e.preventDefault();return;
+  }
+  if(e.key==='Enter'&&n.dataset.peek!=null&&+n.dataset.peek===peekIndex&&$('peek').querySelector('[data-do="useResult"]')){
+   execute('useResult');e.preventDefault();return;
+  }
+ }
+ if(e.key==='Escape'){if(popup)dismiss();else if(mini)send('mini');else if(queueOpen&&!$('qSearch').hidden)closeFind();else if(queueOpen)toggleQueue(false);else {follow();rest();}e.preventDefault();return;}
  if(e.key==='Enter'&&e.target.id==='query'){execute('search');return;}
  if(popup||e.target.matches('input:not(#seek),textarea,select'))return;
  const k=e.key.toLowerCase();
@@ -41,7 +54,7 @@ document.addEventListener('keydown',e=>{
     qList.scrollBy({top:(k.endsWith('up')?-1:1)*(k.startsWith('page')?qList.clientHeight*.8:66),behavior:prefs.motion?'smooth':'instant'});
  }
  else if(k==='t')execute('pin');
- else if(k==='b'){const modes=['both','original','zh'];save({layout:modes[(modes.indexOf(prefs.layout)+1)%3]});render();}
+ else if(k==='b'){if(sheet?.singleChinese){toast(L('本曲只显示简体中文'));return;}const modes=['both','original','zh'];save({layout:modes[(modes.indexOf(prefs.layout)+1)%3]});render();}
  else if(!song)return;
  else if(k===' '||k==='arrowright'||k==='arrowleft')send(k===' '?'play':k==='arrowright'?'next':'prev');
  else if(k==='['||k===']')send('offset',{ms:shift+(k==='['?-100:100)});
