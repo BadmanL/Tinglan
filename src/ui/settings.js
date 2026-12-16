@@ -16,14 +16,16 @@ function settings(which='settings'){
  tab=which;
  let content='';
  if(tab==='settings'){
-  const src=[['auto',L('自动选择')],['desktop',L('只用桌面版')],['browser',L('只用浏览器')],['tinglan.web',L('只用内置网页')]];
+  const src=[['auto',L('自动选择')],['desktop','YouTube Music Desktop'],['spotify',L('Spotify 桌面版')],['spotify-web',L('Spotify 网页版（浏览器）')],['browser',L('只用浏览器')],['tinglan.web',L('只用内置网页')]];
   for(const s of sources)if(!src.some(x=>x[0]===s.id))src.push([s.id,L(s.name)+(s.playing?L(' · 播放中'):L(' · 已暂停'))]);
   if(!src.some(x=>x[0]===prefs.source))src.push([prefs.source,L('上次指定的应用')]);
   content=select('uiLanguage',L('界面语言'),[['system',L('跟随系统')],['zh','中文'],['en','English']],L('只切换界面文字，歌词翻译仍为中文。'))+
     select('source',L('播放来源'),src,L('自动优先正在播放的会话，同状态下优先桌面版。'))+
     row(L('当前连接'),act('refresh',L('重新检测')),song?L(song.app)+' · '+(tm.playing?L('正在播放'):L('已暂停')):L('等待系统媒体会话'))+
     row(L('YouTube Music 网页版'),act('insideWeb',L('打开播放页')),L('通过听澜播放网页音乐，无需安装扩展。可最小化网页窗口，继续在这里看词和切歌。'))+
-    toggle('pin',L('窗口置顶'),L('迷你歌词始终置顶'))+toggle('miniPreview',L('迷你歌词预览下一句'),L('在当前歌词下方预先显示下一句，末句自动隐藏。'))+slider('miniOpacity',L('迷你窗口不透明度'),45,100,1,'%')+
+    row('Spotify',act('spotify',L('打开网页版')),L('桌面版可自动识别。网页版跟随浏览器的媒体会话，请暂停其他标签页的音频。'))+
+    toggle('pin',L('窗口置顶'),L('迷你歌词始终置顶'))+toggle('miniPreview',L('迷你歌词预览下一句'),L('圆环提示下一句的进入时间，空间充足时显示双语。'))+
+    select('miniPreviewLayout',L('下一句内容'),[['follow',L('跟随歌词显示')],['original',L('只看原文')],['zh',L('优先显示译文')]])+slider('miniOpacity',L('迷你窗口不透明度'),45,100,1,'%')+
     toggle('tray',L('关闭时收进托盘'),L('双击托盘图标可恢复窗口'))+toggle('startup',L('登录 Windows 时启动'))+
     note(L('浏览器只向 Windows 报告媒体会话，其他网站的媒体也可能被选中。多播放器同时打开时，可以手动指定来源。'));
  }
@@ -44,7 +46,7 @@ function settings(which='settings'){
   row(L('AI 补译引擎'),'<select id="engineList" aria-label="'+L('AI 补译引擎')+'">'+options([['local',L('本地 AI · Qwen3')],['remote',L('兼容 OpenAI 的接口')],['off',L('关闭 AI 补译')]],eng)+'</select>')+
   (eng==='local'?note(installed?L('轻量版 Qwen3 0.6B 在本机运行，无需密钥。长句可能有误，优先翻译当前行，空闲 3 分钟后释放模型。'):L('缺少模型，请确认程序旁保留了音源引擎目录。'))+
     (pro?toggle('quality',L('使用原版 Qwen3 4B'),L('关闭后使用轻量版。两种模型都在本机运行。')):
-      installing?row(L('原版 Qwen3 4B'),'<div class="actions"><span id="progress4B">'+L('下载中 · ')+modelPercent+'%</span>'+act('cancelModel',L('取消'))+'</div>'):
+      installing&&speechDownload?'':installing?row(L('原版 Qwen3 4B'),'<div class="actions"><span id="progress4B">'+L('下载中 · ')+modelPercent+'%</span>'+act('cancelModel',L('取消'))+'</div>'):
       row(L('可选 · 原版 Qwen3 4B'),act('installModel',L('下载 4B · 2.50 GB')),L('从 Hugging Face 下载并校验，安装后可切换。')))+
     toggle('cpu',L('只用 CPU'),L('默认使用显卡，启动失败时改用 CPU。')):'');
   if(eng==='remote'){
@@ -66,6 +68,9 @@ function settings(which='settings'){
    toggle('estimate',L('为纯文本估算时间'),L('按曲长分配时间，并标注为估算。'))+
    toggle('listen',L('桌面版缺词时自动听写'),L('Whisper 仅听取播放器进程声音，不使用麦克风，不保存录音。演唱和伴奏可能导致误识别。'))+
    toggle('browserListen',L('浏览器缺词时自动听写'),L('会听到该浏览器其他标签页播放的声音。默认关闭，可在搜索面板手动启动。'))+
+   (speechPro?toggle('speechQuality',L('使用 Whisper Small'),L('适合复杂伴奏，识别更慢。关闭后恢复随附模型。')):
+    installing&&!speechDownload?'':installing?row('Whisper Small','<div class="actions"><span id="progress4B">'+L('下载中 · ')+modelPercent+'%</span>'+act('cancelModel',L('取消'))+'</div>'):
+    row(L('可选 · 原版听写模型'),act('installSpeech',L('下载 · 190 MB')),L('Whisper Small 仅在点击后从 Hugging Face 下载并校验。')))+
    select('speechLanguage',L('听写语言'),[['auto',L('自动识别')],['en',L('英语')],['zh','中文'],['ja',L('日语')],['ko',L('韩语')],['it',L('意大利语')],['fr',L('法语')],['es',L('西班牙语')],['de',L('德语')],['pt',L('葡萄牙语')],['ru',L('俄语')]])+
    toggle('keepCache',L('本地缓存歌词与译文'),L('自动匹配 45 天内复用，平台译文 30 天。手动选择与导入单独保存。'))+
    row(L('缓存管理'),act('clear',L('清除缓存')),L('保留手动歌词和时间校准。'));
@@ -86,7 +91,7 @@ function settings(which='settings'){
   content=[[L('播放 / 暂停'),'Space'],[L('上一首 / 下一首'),'←','→'],[L('播放列表 / 歌词'),'Q'],[L('提前 / 延后 0.1 秒'),']','['],[L('切换双语、原文和中文'),'B'],[L('迷你歌词'),'M'],[L('窗口置顶'),'T'],[L('搜索歌词或当前列表'),'Ctrl','F'],[L('设置'),'Ctrl',','],[L('返回当前行 / 关闭面板'),'Esc']].map(([title,...keys])=>row(title,'<div class="kbd">'+keys.map(k=>'<kbd>'+k+'</kbd>').join('')+'</div>')).join('')+note(L('窗口处于前台时生效。播放控制和点击歌词跳转需要播放器允许。'));
  }
  const links=[['settings','settings',L('通用')],['text','text',L('歌词显示')],['ai','ai',L('翻译与 AI')],['queue','queue',L('播放列表')],['catalog','lines',L('来源与缓存')],['keys','keyboard',L('快捷键')]];
- modal('prefs',L('设置'),false,'<nav>'+links.map(([k,g,title])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+icon(g)+title+'</button>').join('')+'<div class="grow"></div><small>'+L('听澜　1.3')+'</small></nav><section class="content">'+content+'</section>');
+ modal('prefs',L('设置'),false,'<nav>'+links.map(([k,g,title])=>'<button class="'+(tab===k?'on':'')+'" data-tab="'+k+'">'+icon(g)+title+'</button>').join('')+'<div class="grow"></div><small>'+L('听澜　1.4')+'</small></nav><section class="content">'+content+'</section>');
  if(tab==='ai')showTest();
 }
 function showTest(){
@@ -117,7 +122,7 @@ function execute(action){
  if(['settings','ai','text'].includes(action)){settings(action);return;}
  switch(action){
  case 'insideWeb':dismiss();send('insideWeb');break;
- case 'installModel':installing=true;modelPercent=0;settings('ai');send(action);break;
+ case 'installSpeech':case 'installModel':speechDownload=action==='installSpeech';installing=true;modelPercent=0;settings('ai');send(action);break;
  case 'cancelModel':send(action);break;
  case 'toggleQueue':toggleQueue();break;
  case 'showList':dismiss();queueTab='queue';toggleQueue(true);break;

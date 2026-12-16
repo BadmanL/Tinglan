@@ -27,6 +27,9 @@ header{padding:0 16px 0 29px;gap:3px}
 .tool.win{min-width:33px}.win svg{width:16px;height:16px}
 .tool.close:hover{background:#d3474c;color:white}
 #source{color:var(--soft);font-size:13px;font-weight:500;gap:8px;height:32px;padding:0 8px;max-width:38vw}
+#source.spotify .yt{background:#1ed760}
+#source.spotify .yt:before{inset:4px 3px;border:none;border-top:1.75px solid #14231b;transform:rotate(9deg)}
+#source.spotify .yt:after{inset:7px 4px 1px;border:none;border-top:1.6px solid #14231b;border-radius:50%;transform:rotate(9deg)}
 #source span{overflow:hidden;text-overflow:ellipsis}
 #source svg{width:14px;height:14px;opacity:.7}
 .yt{border-radius:50%;width:17px;height:17px;background:#ff354b;position:relative;flex-shrink:0}
@@ -69,6 +72,10 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;m
 .line span{display:block;margin-top:6px;line-height:1.5;font-size:var(--sub);font-weight:450;letter-spacing:.01em;color:var(--soft)}
 .line.current span{color:var(--dot)}
 .line.pending span{opacity:.32;font-size:calc(var(--sub) * .75)}
+#clipNote:not([hidden])+#viewport{top:38px;mask-image:linear-gradient(transparent,#000 9%,#000 85%,transparent)}
+#clipNote:not([hidden])+#viewport #lines{padding-block:8vh}
+#clipNote:not([hidden])+#viewport .line{opacity:.82}
+#clipNote{position:absolute;top:3%;left:0;max-width:100%;margin:0;z-index:3;font-size:13px;font-weight:600;color:var(--dot);pointer-events:none}
 #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:16px}
 #empty h2{font-size:clamp(23px,2.85vw,38px);font-weight:650;line-height:1.38}
 #empty p{color:var(--soft);font-size:15px;max-width:31em;line-height:1.8}
@@ -105,8 +112,15 @@ footer{padding:0 28px;gap:5px}
 .miniBtns{display:grid;grid-template-columns:auto auto}
 .miniBtns .tool{height:32px;min-width:32px}
 #miniNext{display:flex;align-items:center;gap:6px;min-width:0;color:var(--soft);margin-top:3px}
-#miniNext svg{width:15px;height:15px;opacity:.8}
-#miniNextLine{font-style:normal;font-size:clamp(13px,2.4vw,16px);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#miniNext svg{width:18px;height:18px;flex-shrink:0;color:var(--dot)}
+#miniRing{stroke:currentColor;stroke-dasharray:1;stroke-dashoffset:1}
+#miniNext .nextWords{flex:1;min-width:0}
+#miniNext em{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-style:normal;font-size:clamp(13px,min(2.4vw,9.5vh),16px);line-height:1.32;overflow-wrap:anywhere}
+#miniNext #miniNextZh{font-size:clamp(12px,2.1vw,14px);-webkit-line-clamp:1;opacity:.88}
+#miniNext.soon{color:color-mix(in srgb,var(--fg) 90%,transparent)}
+.miniText.noTitle small,.miniText.noNextZh #miniNextZh{display:none}
+.miniText.oneLine #miniNextLine{ -webkit-line-clamp:1}
+@media(max-height:125px){.mini #small{padding-block:7px}#miniNext em{-webkit-line-clamp:1}}
 .miniText:has(#miniNext:not([hidden])){gap:3px}
 .miniText:has(#miniNext:not([hidden])) b{font-size:clamp(16px,min(3.35vw,13.3vh),25px)}
 .miniText:has(#miniNext:not([hidden])) span{font-size:clamp(13px,min(2.6vw,10.4vh),18px)}

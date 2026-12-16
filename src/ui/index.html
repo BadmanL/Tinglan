@@ -42,6 +42,7 @@
   </div>
  </section>
  <section class="right">
+  <p id="clipNote" hidden>试听片段 · 点击正在唱的那一行来同步</p>
   <div id="viewport" tabindex="0" role="region" aria-label="歌词">
    <div id="lines"></div>
    <div id="empty"></div>
@@ -81,7 +82,7 @@
 <div id="small" class="drag">
  <div id="miniArt" class="art"><div class="record"><div class="disc"></div></div><img id="miniCover" hidden alt=""></div>
  <div class="miniText"><small id="miniTitle"></small><b id="miniLine"></b><span id="miniZh"></span>
-  <div id="miniNext" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v4q0 2 2 2h7m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="miniNextLine"></em></div>
+  <div id="miniNext" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" opacity=".24"/><circle id="miniRing" cx="10" cy="10" r="8.5" pathLength="1" transform="rotate(-90 10 10)" fill="none" stroke-width="1.5" stroke-linecap="round"/><path d="M6.5 10h7m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="nextWords"><em id="miniNextLine"></em><em id="miniNextZh" hidden></em></div></div>
  </div>
  <div class="miniBtns">
    <button class="tool" data-do="mini" data-icon="restore" title="还原 (M)"></button>

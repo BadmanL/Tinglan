@@ -101,7 +101,7 @@ function drawQueue(locate=false){
     const [symbol,title,note]=query?['search',L('没有找到这首歌'),L('试试更短的歌名或歌手名。')]:
     queueTab==='likes'?['heart',L('还没有喜欢的歌曲'),L('点歌曲旁的爱心，就能在这里找到它。')]:
     queueTab==='recent'?['clock',prefs.history?L('等待第一首歌'):L('最近播放已关闭'),prefs.history?L('听澜打开时播放的歌曲会出现在这里。'):L('可在播放列表设置中开启。')]:
-    ['queue',L('还没有正在播放的歌曲'),L('在 YouTube Music 中开始播放后再来查看。')];
+    ['queue',L('还没有正在播放的歌曲'),L('在 YouTube Music 或 Spotify 中播放一首歌。')];
     blank.innerHTML=icon(symbol)+'<strong>'+title+'</strong><span>'+note+'</span>';
     part.append(blank);
  }
@@ -115,7 +115,7 @@ function drawQueue(locate=false){
    const play=document.createElement('button');play.className='qSong';
    play.dataset.action='choose';play.dataset.index=i;play.dataset.id=t.id;
    const playable=!!t.video||isQueue&&(!!queueData.browser||accountInfo.paired);
-   const tip=active?L('播放 / 暂停'):playable?L('在 YouTube Music 播放'):L('在 YouTube Music 搜索');
+   const tip=active?L('播放 / 暂停'):t.spotify?L('在 Spotify 中搜索'):playable?L('在 YouTube Music 播放'):L('在 YouTube Music 搜索');
    play.title=tip+' · '+(t.raw||t.title)+' — '+t.artist;
    const img=prefs.queueArt&&t.art?'<img loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" src="'+esc(t.art)+'">':'';
    const position=active?'<b class="bars"><i></i><i></i><i></i><i></i></b>':String(i+1).padStart(2,'0');
@@ -133,9 +133,9 @@ function drawQueue(locate=false){
  else if(isQueue&&queueData.connected){
     const duration=items.slice(pos+1).reduce((a,t)=>a+t.seconds,0);
     footer=L('正在听第 ')+(pos+1)+(language==='en'?'':L(' 首'))+(pos+1<items.length?L('　·　接下来 ')+(items.length-pos-1)+(language==='en'?'':L(' 首'))+(duration?L('，约 ')+queueTime(duration):''):L('　·　已到队尾'));
- }else if(isQueue&&song)footer=song.desktop?L('仅显示当前歌曲 · 请在 YTMDesktop 启用 Companion Server'):L('仅显示当前歌曲 · 可在列表设置中启用网页版助手');
+ }else if(isQueue&&song)footer=song.spotify?L('Spotify · 当前歌曲、最近播放和本地喜欢'):song.desktop?L('仅显示当前歌曲 · 请在 YTMDesktop 启用 Companion Server'):L('仅显示当前歌曲 · 可在列表设置中启用网页版助手');
  else if(queueTab==='recent')footer=prefs.history?L('仅此设备 · 最近播放的 80 首歌曲'):'';
- else footer=L('保存在本机，不会改动 YouTube Music 的收藏');
+ else footer=L('保存在本机，不会改动音乐平台的收藏');
  $('qFoot').textContent=footer;
  const h=currentRow?currentRow.offsetHeight+3:1;
  qList.scrollTop=locate?(isQueue&&currentRow?currentRow.offsetTop-h*Math.floor(qList.clientHeight/(h*3)):0):previous;
