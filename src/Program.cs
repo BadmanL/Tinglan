@@ -58,7 +58,12 @@ sealed partial class Shell:Form
     [DllImport("user32.dll")]static extern bool ReleaseCapture();
     [DllImport("user32.dll")]static extern nint SendMessage(nint hwnd,int message,nint w,nint l);
     [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint hwnd,int attr,ref int value,int size);
-    readonly WebView2 web=new(){Dock=DockStyle.Fill,DefaultBackgroundColor=Color.FromArgb(21,21,25),AllowExternalDrop=false};
+    WebView2? web;
+    bool webReady;
+    readonly Playback surface;
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW")]
+    static extern bool ReadSystemSetting(uint action,uint arg,out int result,uint flags);
+    static bool ReaderActive()=>ReadSystemSetting(0x46,0,out var enabled,0)&&enabled!=0;
     readonly NotifyIcon tray=new();
     readonly CancellationTokenSource life=new();
     readonly Translator ai=new();
@@ -77,11 +82,13 @@ sealed partial class Shell:Form
     int Units(int n)=>(int)Math.Round(n*DeviceDpi/96d);
     Size Scaled(int w,int h)=>new(Units(w),Units(h));
     public Shell(){
-        FormBorderStyle=FormBorderStyle.None;Text="听澜 · 实时歌词";BackColor=web.DefaultBackgroundColor;
+        FormBorderStyle=FormBorderStyle.None;Text="听澜 · 实时歌词";BackColor=Color.FromArgb(21,21,25);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition=FormStartPosition.Manual;
         AutoScaleMode=AutoScaleMode.None;
-        Controls.Add(web);
+        surface=new Playback(this);
+        VisibleChanged+=(_,_)=>UpdateVisibility();
+        SizeChanged+=(_,_)=>{if(Hidden||background)UpdateVisibility();};
         tray.Icon=Icon;tray.Text="听澜 · 实时歌词";
         tray.DoubleClick+=(_,_)=>Restore();
         var menu=new ContextMenuStrip();
@@ -89,12 +96,14 @@ sealed partial class Shell:Form
         menu.Items.Add("迷你歌词",null,(_,_)=>{Restore();ToggleMini();});
         menu.Items.Add("退出",null,(_,_)=>{quitting=true;Close();});
         tray.ContextMenuStrip=menu;
+        pollTimer.Tick+=(_,_)=>WakePlayer();
+        media.Changed=()=>OnUi(WakePlayer);
         Shown+=async(_,_)=>await Init();
         FormClosing+=(_,e)=>{
             if(prefs.Tray&&!quitting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();tray.Visible=true;return;}
             var rect=mini?beforeMini:expanded?beforeExpand:WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
             if(rect.Width>=700&&rect.Height>=480)Files.Set("bounds",new[]{rect.X,rect.Y,rect.Width,rect.Height});
-            quitting=true;life.Cancel();prepCancel.Cancel();artCancel.Cancel();CancelSong();tray.Visible=false;tray.Dispose();ai.Dispose();account.Dispose();bridge?.Dispose();online?.Close();
+            quitting=true;pollTimer.Dispose();waitingPoll?.TrySetCanceled();media.Detach();life.Cancel();prepCancel.Cancel();artCancel.Cancel();CancelSong();tray.Visible=false;tray.Dispose();ai.Dispose();account.Dispose();bridge?.Dispose();online?.Close();
         };
     }
     public void OnUi(Action act){
@@ -103,7 +112,7 @@ sealed partial class Shell:Form
     public void Restore(){
         if(!Visible)Show();
         WindowState=FormWindowState.Normal;
-        Activate();web.Focus();
+        Activate();web?.Focus();
     }
     static string Read(string name){
         using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Tinglan.ui."+name)??throw new InvalidDataException(name);
@@ -122,9 +131,24 @@ sealed partial class Shell:Form
             }
             int round=2, dark=1;
             DwmSetWindowAttribute(Handle,33,ref round,4);DwmSetWindowAttribute(Handle,20,ref dark,4);
+            Apply();AccountState();media.Sources=items=>Post("sources",items);BeginQueue();_=Poll();
+            if(Qa&&Environment.GetEnvironmentVariable("TL_QA_VIDEO")!=null)OpenWeb();
+            shownOnce=true;
+            await OpenView();
+        }catch(Exception e){Files.Log(e);Toast("操作失败，请重试");}
+    }
+    async Task OpenView(){
+        if(quitting||web!=null)return;
+        background=false;
+        try{
+            var browser=web=new WebView2{Dock=DockStyle.Fill,Visible=false,DefaultBackgroundColor=BackColor,AllowExternalDrop=false};
+            Controls.Add(browser);
             var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Files.Root,"view"));
-            await web.EnsureCoreWebView2Async(env);
-            var core=web.CoreWebView2;
+            if(quitting||web!=browser)return;
+            await browser.EnsureCoreWebView2Async(env);
+            if(quitting||web!=browser)return;
+            var core=browser.CoreWebView2;
+            try{core.MemoryUsageTargetLevel=CoreWebView2MemoryUsageTargetLevel.Low;}catch(NotImplementedException){}
             core.Settings.AreDefaultContextMenusEnabled=false;
             core.Settings.AreDevToolsEnabled=false;
             core.Settings.IsStatusBarEnabled=false;
@@ -136,21 +160,32 @@ sealed partial class Shell:Form
             core.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
             core.PermissionRequested+=(_,e)=>e.State=CoreWebView2PermissionState.Deny;
             core.WebMessageReceived+=async(_,e)=>{
+                if(quitting||web!=browser)return;
                 try{using var doc=JsonDocument.Parse(e.WebMessageAsJson);await Command(doc.RootElement);}
                 catch(OperationCanceledException){}
                 catch(Exception ex){Files.Log(ex);Toast(ex is InvalidOperationException or InvalidDataException?ex.Message:"操作失败，请重试");}
             };
             var script=string.Join("\n",Read("i18n.js"),Read("app.js"),Read("queue.js"),Read("settings.js"),Read("input.js"));
-            web.NavigateToString(Read("index.html").Replace("/*style*/",Read("style.css")+"\n"+Read("queue.css")).Replace("/*script*/",script));
+            browser.NavigateToString(Read("index.html").Replace("/*style*/",Read("style.css")+"\n"+Read("queue.css")).Replace("/*script*/",script));
         }catch(Exception e){
+            if(quitting)return;
             Files.Log(e);MessageBox.Show((English?"Could not start. Check that Microsoft Edge WebView2 Runtime is installed.\n":"启动失败，请确认 Microsoft Edge WebView2 运行时已安装。\n")+e.Message,English?"Tinglan":"听澜");
-            quitting=true;Close();
+            ReleaseView();
         }
+    }
+    void ReleaseView(){
+        var old=web;web=null;webReady=false;
+        if(old!=null){Controls.Remove(old);old.Dispose();}
+    }
+    void SendView(string type,object? data){
+        if(!webReady||quitting||background)return;
+        web?.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new{type,data},Files.Json));
     }
     void Post(string type,object? data=null){
         if(quitting||IsDisposed)return;
         if(InvokeRequired){OnUi(()=>Post(type,data));return;}
-        web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new{type,data},Files.Json));
+        surface.Push(type,data);
+        SendView(type,data);
     }
     void Toast(string message)=>Post("toast",message);
     internal static bool IsEnglish(string choice,string system)=>choice switch{
@@ -204,7 +239,7 @@ sealed partial class Shell:Form
         if(current!=null&&(old.Lookup!=prefs.Lookup||old.Second!=prefs.Second||old.AlbumArt!=prefs.AlbumArt))RefreshArtwork(current.Song);
         if(old.Source!=prefs.Source){temporaryWeb=false;Reset();media.Refresh();}
         else if(old.Lookup!=prefs.Lookup||old.Second!=prefs.Second||old.Estimate!=prefs.Estimate||old.Listen!=prefs.Listen||old.BrowserListen!=prefs.BrowserListen||old.SpeechQuality!=prefs.SpeechQuality||old.SpeechLanguage!=prefs.SpeechLanguage||old.TranslationOrder!=prefs.TranslationOrder||old.SmartSkip!=prefs.SmartSkip)Reload();
-        else if(old.Engine!=prefs.Engine||old.Quality!=prefs.Quality||old.Model!=prefs.Model||old.Endpoint!=prefs.Endpoint||old.Style!=prefs.Style||
+        else if(old.SkipAiWithPlatform!=prefs.SkipAiWithPlatform||old.Engine!=prefs.Engine||old.Quality!=prefs.Quality||old.Model!=prefs.Model||old.Endpoint!=prefs.Endpoint||old.Style!=prefs.Style||
             old.Script!=prefs.Script||old.SmartSkip!=prefs.SmartSkip||old.Cpu!=prefs.Cpu||old.KeepCache!=prefs.KeepCache)Translate();
     }
     void Window(string action,JsonElement d){

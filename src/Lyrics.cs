@@ -36,6 +36,9 @@ public static class Lrc
         var result=new List<Line>();
         foreach(var grouping in rows.GroupBy(l=>l.Time).OrderBy(g=>g.Key).Take(3000)){
             var words=grouping.Select(l=>l.Text).Distinct().ToList();
+            if(words.Count==2&&Meta.Han(words[0])==Meta.Han(words[1])){
+                result.Add(new(grouping.Key,words.First(w=>Meta.Han(w)!=w)));continue;
+            }
             var trans=words.Count==2?words.FirstOrDefault(x=>Regex.IsMatch(x,@"[\u3400-\u9FFF]")&&!Regex.IsMatch(x,@"[ぁ-ヿ가-힣]")):null;
             if(trans!=null&&words.Any(x=>x!=trans&&Regex.IsMatch(x,@"[A-Za-zぁ-ヿ가-힣]")))result.Add(new(grouping.Key,words.First(x=>x!=trans),trans));
             else result.Add(new(grouping.Key,string.Join(" / ",words)));
@@ -65,7 +68,7 @@ public class Lyrics
                 if(wait.TotalSeconds>0)await Task.Delay(wait,cancel);
             }
             using var req=new HttpRequestMessage(HttpMethod.Get,(backup?"https://music.163.com/api/":"https://lrclib.net/api/")+path);
-            req.Headers.UserAgent.ParseAdd("Tinglan/1.4 (Windows; personal lyrics viewer)");
+            req.Headers.UserAgent.ParseAdd("Tinglan/1.5 (Windows; personal lyrics viewer)");
             if(backup)req.Headers.Referrer=new Uri("https://music.163.com/");
             using var res=await Http.SendAsync(req,cancel);
             if(!backup)nextRequest=DateTime.UtcNow.Add(res.StatusCode==HttpStatusCode.TooManyRequests?
@@ -136,6 +139,7 @@ public class Lyrics
         var title=Meta.Han(s.Title);var artist=Identity.SearchArtist(s.Artist);
         var full=(title+" "+artist).Trim();
         var terms=new List<string>{full,title};
+        if(Identity.LocalQuery(s) is {} local)terms.Insert(0,local);
         if(title!=s.Title)terms.Add(s.Title);
         if(s.Raw!=s.Title&&!Meta.Same(s.Channel,s.Artist)&&!s.Raw.Contains('['))terms.Add(Meta.Clean(s.Raw));
         Sheet? fallback=null;int successes=0;

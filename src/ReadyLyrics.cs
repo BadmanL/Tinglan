@@ -7,6 +7,8 @@ public record ReadyLyrics(Sheet Item,Dictionary<int,string> Patch,int Ready,bool
 {
     public static ReadyLyrics? From(Song song,Preferences p,Sheet? basis){
         if(basis==null||basis.Instrumental||basis.Lines.Count==0)return null;
+        basis=LyricPolicy.View(basis);
+        p=LyricPolicy.For(basis,p);
         var patch=new Dictionary<int,string>();Dictionary<string,string>? cache=null;
         bool converted=false,traditional=p.Script=="繁體中文";
         int provided=0;
@@ -14,12 +16,12 @@ public record ReadyLyrics(Sheet Item,Dictionary<int,string> Patch,int Ready,bool
         for(int i=0;i<basis.Lines.Count;i++){
             var row=basis.Lines[i];
             if(row.Zh.Length>0){provided++;patch[i]=Meta.Han(row.Zh,traditional);continue;}
+            if(p.Engine=="off")continue;
             if(Translator.Skip(row.Text,lang)){
                 var han=Meta.Han(row.Text,traditional);
                 if(han!=row.Text)patch[i]=han;
                 continue;
             }
-            if(p.Engine=="off")continue;
             if(Translator.Vocal(row.Text) is {} vocal){converted=true;patch[i]=vocal;continue;}
             cache??=Translator.Memory(song,p);
             if(!cache.TryGetValue(row.Text,out var text)||!Translator.IsTranslation(row.Text,text))return null;
@@ -47,11 +49,13 @@ sealed partial class Shell
     record Preview(Track Track,Preferences Settings,ReadyLyrics Render);
     Preview? prepared;
     static bool Reusable(Preferences a,Preferences b)=>a.Engine==b.Engine&&a.Lookup==b.Lookup&&a.Second==b.Second&&
-        a.KeepCache==b.KeepCache&&a.Estimate==b.Estimate&&a.SmartSkip==b.SmartSkip&&a.TranslationOrder==b.TranslationOrder&&
+        a.SkipAiWithPlatform==b.SkipAiWithPlatform&&a.KeepCache==b.KeepCache&&a.Estimate==b.Estimate&&a.SmartSkip==b.SmartSkip&&a.TranslationOrder==b.TranslationOrder&&
         a.Script==b.Script&&a.Style==b.Style&&a.Quality==b.Quality&&a.Model==b.Model&&a.Endpoint==b.Endpoint;
     void Display(ReadyLyrics candidate,bool manual,bool checking=false){
         lyrics=candidate.Item;
-        Post("prepared",new{candidate.Item,candidate.Patch,candidate.Ready,candidate.NeedAi,candidate.Engine,manual,checking});
+        Post("sheet",new{candidate.Item,live=false,manual});
+        Post("clearTranslation",new TranslationState(candidate.Patch,candidate.Engine,candidate.Item.Credit,candidate.Ready,candidate.NeedAi));
+        if(checking)Post("platformCheck");
     }
     void ResetPreview(){
         Renew(ref prepCancel);prepareKey="";prepared=null;

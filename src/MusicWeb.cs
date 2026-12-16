@@ -121,8 +121,22 @@ sealed partial class Shell
 {
     MusicWeb? online;
     bool temporaryWeb;
-    readonly SemaphoreSlim wake=new(0,1);
-    void WakePlayer(){if(!quitting&&wake.CurrentCount==0)wake.Release();}
+    readonly System.Windows.Forms.Timer pollTimer=new();
+    TaskCompletionSource? waitingPoll;
+    bool wakePending;
+    void WakePlayer(){
+        if(quitting)return;
+        if(waitingPoll==null){wakePending=true;return;}
+        pollTimer.Stop();
+        var pending=waitingPoll;waitingPoll=null;pending.TrySetResult();
+    }
+    Task NextPoll(int ms){
+        if(wakePending){wakePending=false;return Task.CompletedTask;}
+        if(quitting)return Task.CompletedTask;
+        waitingPoll=new TaskCompletionSource();
+        pollTimer.Interval=ms;pollTimer.Start();
+        return waitingPoll.Task;
+    }
     void OpenWeb(){
         temporaryWeb=prefs.Source is not ("auto" or "browser" or MusicWeb.SourceId);
         if(temporaryWeb)Toast("内置网页播放时临时跟随，关闭网页后恢复原来源");
