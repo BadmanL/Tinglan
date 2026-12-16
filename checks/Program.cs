@@ -75,6 +75,19 @@ Check(preview14.Preview&&preview14.Spotify&&preview14.Title=="Ex Nihilo"&&previe
       !spotify.Preview&&!Song.Make("Short song","Artist",26,"Spotify","Spotify").Preview,"Spotify 试听标题与短曲区分，试听时长不当作原曲时长");
 Check(!Listener.Audible(new float[96000])&&!Listener.Audible([float.NaN])&&Listener.Audible(Enumerable.Repeat(.0003f,1600).ToArray())&&
     Listener.Clock([new(1.5,"test")],20,1.5)[0].Time==22.25,"听写静音与无效信号过滤、轻声和倍速时间");
+var mono14=Enumerable.Range(0,16000).Select(i=>.02f*MathF.Sin(i*MathF.Tau*500/16000)).ToArray();
+// 500 Hz in both speakers, plus a 1500 Hz tone on the left. Compare
+// within one mix so that the gain applied to a quiet clip cancels out.
+var side14=Enumerable.Range(0,16000).Select(i=>.02f*MathF.Sin(i*MathF.Tau*1500/16000)).ToArray();
+var centered14=Listener.Center(mono14.Zip(side14,(x,y)=>x+y).ToArray(),side14);
+float Power14(float[] tone)=>Math.Abs(centered14.Zip(tone).Sum(t=>t.First*t.Second));
+// Equal mid and side power should give 1 / (1 + 4) at 1500 Hz.
+var ratio14=Power14(side14)/Power14(mono14);
+Console.WriteLine($"Side to center, expected 0.20: {ratio14:F4}");
+Check(centered14.Length==mono14.Length&&centered14.All(float.IsFinite)&&
+      Math.Abs(ratio14-.2f)<.01f&&Power14(mono14)>1,"立体声重听保留居中人声频段、抑制单侧声源");
+Check(!Listener.Audible(Listener.Center(new float[16000],mono14))&&
+      Listener.Center(new float[143],new float[143]).All(x=>x==0),"侧声道与短静音片段不生成信号");
 var now=DateTimeOffset.UtcNow;
 Check(Media.Project(23,180,now.AddSeconds(-12),false,1,now)==23,"暂停时不漂移");
 Check(Media.Project(10,180,now.AddSeconds(-4),true,1.5,now)==16&&Media.Project(1,180,now,true,1,now)==1,"倍速、回退及进度外推");
