@@ -66,16 +66,47 @@ public static class Listener
         }
         return rows;
     }
+    // In a stereo mix the lead is often near the center. Only retry missed
+    // audio. Attenuate frequencies stronger in the side channel and combine
+    // the overlapping windows without shifting the original time position.
+    internal static float[] Center(float[] mid,float[] side){
+        const int size=1024,step=256;
+        var window=new float[size];
+        var result=new float[mid.Length];
+        var a=new NAudio.Dsp.Complex[size];
+        var b=new NAudio.Dsp.Complex[size];
+        for(int i=0;i<size;i++)window[i]=MathF.Sin(MathF.PI*(i+.5f)/size);
+        for(int start=step-size;start<mid.Length;start+=step){
+            for(int i=0;i<size;i++){
+                int p=start+i;
+                a[i].X=(uint)p<mid.Length?mid[p]*window[i]:0;a[i].Y=0;
+                b[i].X=(uint)p<side.Length?side[p]*window[i]:0;b[i].Y=0;
+            }
+            NAudio.Dsp.FastFourierTransform.FFT(true,10,a);
+            NAudio.Dsp.FastFourierTransform.FFT(true,10,b);
+            for(int i=0;i<size;i++){
+                float m=a[i].X*a[i].X+a[i].Y*a[i].Y;
+                float s=b[i].X*b[i].X+b[i].Y*b[i].Y;
+                float gain=Math.Min(i,size-i)<6?0:m/(m+s*4+1e-18f);
+                a[i].X*=gain;a[i].Y*=gain;
+            }
+            NAudio.Dsp.FastFourierTransform.FFT(false,10,a);
+            for(int i=0;i<size;i++)if((uint)(start+i)<result.Length)result[start+i]+=a[i].X*window[i]*.5f;
+        }
+        float boost=Math.Clamp(.75f/Math.Max(.0003f,result.Max(Math.Abs)),1,16);
+        for(int i=0;i<result.Length;i++)result[i]*=boost;
+        return result;
+    }
     // Process loopback only. No microphone, no device-wide fallback and no audio on disk.
     public static async Task Run(int pid,string language,Func<Frame?> state,Action<List<Line>> found,Action<string> info,CancellationToken cancel,bool quality=false){
         if(pid<=0)throw new InvalidOperationException("没有找到可单独听写的播放器进程");
         if(!File.Exists(Model))throw new InvalidOperationException("本地听写模型缺失");
-        var queue=Channel.CreateBounded<(float[],double,double,int)>(new BoundedChannelOptions(2){FullMode=BoundedChannelFullMode.DropOldest});
+        var queue=Channel.CreateBounded<(float[],float[],double,double,int)>(new BoundedChannelOptions(2){FullMode=BoundedChannelFullMode.DropOldest});
         await using var rec=await new WasapiRecorderBuilder()
             .WithProcessLoopback((uint)pid,ProcessLoopbackMode.IncludeTargetProcessTree)
-            .WithFormat(WaveFormat.CreateIeeeFloatWaveFormat(Rate,1)).BuildAsync();
+            .WithFormat(WaveFormat.CreateIeeeFloatWaveFormat(Rate,2)).BuildAsync();
         cancel.ThrowIfCancellationRequested();
-        float[] block=new float[Block];int used=0,generation=0;double start=0,speed=1;
+        float[] block=new float[Block],side=new float[Block];int used=0,generation=0;double start=0,speed=1;
         bool active=false;
         rec.DataAvailable+=(buffer,_,_,_)=>{
             var f=state();
@@ -89,38 +120,49 @@ public static class Listener
             }
             if(!active||used==0){start=f.Position;speed=f.Rate;}
             active=true;
-            while(!audio.IsEmpty){
-
-                int n=Math.Min(Block-used,audio.Length);
-                audio[..n].CopyTo(block.AsSpan(used));used+=n;audio=audio[n..];
+            while(audio.Length>=2){
+                int n=Math.Min(Block-used,audio.Length/2);
+                for(int i=0;i<n;i++){
+                    float left=audio[2*i],right=audio[2*i+1];
+                    block[used]=(left+right)*.5f;
+                    side[used++]=(left-right)*.5f;
+                }
+                audio=audio[(n*2)..];
                 if(used==Block){
-                    queue.Writer.TryWrite((block,start,speed,generation));start+=6*speed;
-                    block=new float[Block];used=0;
+                    queue.Writer.TryWrite((block,side,start,speed,generation));start+=6*speed;
+                    block=new float[Block];side=new float[Block];used=0;
                 }
             }
         };
         rec.StartRecording();
+        quality=quality&&ModelPack.HasSpeech;
         using var factory=OpenModel(quality);
         await using var processor=Build(factory,language);
         info("本机听写中，约需 6–10 秒");
-        float[] tail=[];
+        float[] tail=[],sideTail=[];
         int prior=-1;
         double end=0;
-        await foreach(var (audio,offset,rate,id) in queue.Reader.ReadAllAsync(cancel)){
+        await foreach(var (audio,difference,offset,rate,id) in queue.Reader.ReadAllAsync(cancel)){
             if(id!=Volatile.Read(ref generation))continue;
-            if(id!=prior||Math.Abs(offset-end)>.5)tail=[];
+            if(id!=prior||Math.Abs(offset-end)>.5){tail=[];sideTail=[];}
             prior=id;end=offset+6*rate;
             var lines=await Decode(processor,audio,0,cancel);
-            // Keep the 6 s fast path. Retry only a missed, audible passage,
-            // with up to 9 s of preceding context. Never cross a seek or pause.
+            // Retry only missed, audible passages. Never cross a seek or pause.
+            // Short context keeps the previous phrase out of the Tiny result.
             if(lines.Count==0&&Audible(audio)&&id==Volatile.Read(ref generation)&&!queue.Reader.TryPeek(out _)){
-                float[] longer=[..tail,..audio];VoiceBand(longer);
+                float[] longer=[..tail,..audio];
+                if(!quality&&Audible(difference))longer=Center(longer,[..sideTail,..difference]);
+                else VoiceBand(longer);
                 await using var retry=Build(factory,language,true);
                 var other=await Decode(retry,longer,0,cancel);
                 double lead=tail.Length/(double)Rate;
                 lines=other.Where(l=>l.Time>=lead-.8).Select(l=>l with{Time=Math.Max(0,l.Time-lead)}).ToList();
             }
-            tail=[..tail.TakeLast(3*Rate),..audio];
+            if(quality)tail=[..tail.TakeLast(3*Rate),..audio];
+            else{
+                tail=audio[^(3*Rate)..];
+                sideTail=difference[^(3*Rate)..];
+            }
             if(id!=Volatile.Read(ref generation)||state()?.Playing!=true||cancel.IsCancellationRequested)continue;
             if(lines.Count>0)found(Clock(lines,offset,rate));
             else info("暂未辨认出人声，正在继续听写");
